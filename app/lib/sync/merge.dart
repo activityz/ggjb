@@ -64,6 +64,8 @@ class MergeService {
     'attachments',
     'dict_entries',
     'operating_costs',
+    'sale_cycles',
+    'after_sales',
   ];
 
   Future<MergeReport> mergeFromFile(String path) async {
@@ -119,6 +121,8 @@ class MergeService {
           _db.attachments,
           _db.dictEntries,
           _db.operatingCosts,
+          _db.saleCycles,
+          _db.afterSales,
         ]);
 
         // delta 只用来兜底断言，避免统计口径漂移时静默成功。

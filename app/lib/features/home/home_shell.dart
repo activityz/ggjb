@@ -8,9 +8,10 @@ import '../../app/providers.dart';
 import '../../sync/auto_sync.dart';
 import '../../sync/sync_controller.dart';
 import '../../ui/particles.dart';
+import '../books/total_book_page.dart';
 import '../dashboard/dashboard_page.dart';
-import '../item_list/item_list_page.dart';
 import '../scan/scan_entry_button.dart';
+import '../operating/operating_cost_page.dart';
 import '../settings/settings_page.dart';
 
 /// 主骨架：窄屏走底部导航，宽屏（Windows）走左侧 NavigationRail。
@@ -34,7 +35,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
   late final SyncController _sync = ref.read(syncControllerProvider);
 
-  static const _titles = <String>['看板', '明细', '设置'];
+  static const _titles = <String>['总类', '手机', '运营', '设置'];
 
   @override
   void initState() {
@@ -130,22 +131,28 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     );
   }
 
-  static const _pages = <Widget>[
-    DashboardPage(),
-    ItemListPage(),
-    SettingsPage(),
+  List<Widget> _pages() => <Widget>[
+    TotalBookPage(onOpenBucket: (i) => setState(() => _index = i)),
+    const DashboardPage(),
+    const OperatingCostPage(),
+    const SettingsPage(),
   ];
 
   static const _destinations = <NavigationDestination>[
     NavigationDestination(
-      icon: Icon(Icons.insights_outlined),
-      selectedIcon: Icon(Icons.insights),
-      label: '看板',
+      icon: Icon(Icons.account_balance_outlined),
+      selectedIcon: Icon(Icons.account_balance),
+      label: '总类',
     ),
     NavigationDestination(
-      icon: Icon(Icons.inventory_2_outlined),
-      selectedIcon: Icon(Icons.inventory_2),
-      label: '明细',
+      icon: Icon(Icons.smartphone_outlined),
+      selectedIcon: Icon(Icons.smartphone),
+      label: '手机',
+    ),
+    NavigationDestination(
+      icon: Icon(Icons.receipt_long_outlined),
+      selectedIcon: Icon(Icons.receipt_long),
+      label: '运营',
     ),
     NavigationDestination(
       icon: Icon(Icons.settings_outlined),
@@ -156,14 +163,19 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
   static const _railDestinations = <NavigationRailDestination>[
     NavigationRailDestination(
-      icon: Icon(Icons.insights_outlined),
-      selectedIcon: Icon(Icons.insights),
-      label: Text('看板'),
+      icon: Icon(Icons.account_balance_outlined),
+      selectedIcon: Icon(Icons.account_balance),
+      label: Text('总类'),
     ),
     NavigationRailDestination(
-      icon: Icon(Icons.inventory_2_outlined),
-      selectedIcon: Icon(Icons.inventory_2),
-      label: Text('明细'),
+      icon: Icon(Icons.smartphone_outlined),
+      selectedIcon: Icon(Icons.smartphone),
+      label: Text('手机'),
+    ),
+    NavigationRailDestination(
+      icon: Icon(Icons.receipt_long_outlined),
+      selectedIcon: Icon(Icons.receipt_long),
+      label: Text('运营'),
     ),
     NavigationRailDestination(
       icon: Icon(Icons.settings_outlined),
@@ -173,7 +185,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   ];
 
   Widget _body() {
-    final pages = IndexedStack(index: _index, children: _pages);
+    final pages = IndexedStack(index: _index, children: _pages());
     // 粒子挂在 body 最外层而不是某一页里：同步是全局动作，
     // 在明细页改完价也能看到「同步上了」的那一下。
     return Stack(

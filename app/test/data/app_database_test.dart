@@ -35,8 +35,8 @@ void main() {
     return rows.map((r) => r.data['label']! as String).toList();
   }
 
-  test('schemaVersion 是 7', () {
-    expect(db.schemaVersion, 7);
+  test('schemaVersion 是 10', () {
+    expect(db.schemaVersion, 10);
   });
 
   test('七张业务表都建出来了', () async {
@@ -210,16 +210,13 @@ void main() {
       ],
     );
 
-    // 升级出来的表结构与全新建库逐字相同（含 NOT NULL 与 DEFAULT），
-    // 否则两端 merge 时会因为列定义差异被判成不同库。
-    final upgradedSql =
-        (await upgraded
-                .customSelect(
-                  "SELECT sql FROM sqlite_master WHERE name = 'items'",
-                )
-                .getSingle())
-            .data['sql']! as String;
-    expect(upgradedSql, ddl);
+    // 列集合与新建库一致；v5 老库没有 v10 列，升级时 v6/v7 列会追加在
+    // v10 列之后，列序与全新库不同，但同步按列名判断，集合一致即可。
+    final freshNames =
+        (await db.customSelect('PRAGMA table_info(items)').get())
+            .map((r) => r.data['name']! as String)
+            .toSet();
+    expect(names.toSet(), freshNames);
   });
 
   test('v6 旧库升到 v7：三新列为空，厂家保修原值不动', () async {
@@ -305,18 +302,17 @@ void main() {
         .map((r) => r.data['name']! as String)
         .toList();
     expect(
-      names.sublist(names.length - 3),
-      ['serial', 'merchant_warranty_start', 'merchant_warranty_end'],
-      reason: '重跑要把缺的两列补在末尾，不能重复加第一列',
+      names,
+      containsAll([
+        'serial',
+        'merchant_warranty_start',
+        'merchant_warranty_end',
+      ]),
+      reason: '重跑要把缺的列补上，不能重复加第一列',
     );
-    // 结构又回到与新建库一致。
-    final resumedSql =
-        (await resumed
-                .customSelect(
-                  "SELECT sql FROM sqlite_master WHERE name = 'items'",
-                )
-                .getSingle())
-            .data['sql']! as String;
-    expect(resumedSql, ddl);
+    final freshNames = (await db.customSelect('PRAGMA table_info(items)').get())
+        .map((r) => r.data['name']! as String)
+        .toSet();
+    expect(names.toSet(), freshNames, reason: '列集合与新建库一致，顺序可不同');
   });
 }

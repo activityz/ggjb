@@ -14,7 +14,12 @@ class DictDao {
   final AppDatabase _db;
   static const _uuid = Uuid();
 
+  /// 排序：用户自建的先、内置的后；组内仍按 `sort_order`、再按 `label`。
+  ///
+  /// `built_in = 0` 是用户加的，asc 天然排在 1（内置）前面 —— 新加的字典值
+  /// 不用滚到 27 个内置项后面才能点到。顺序是查询结果，不落库，两端一致。
   List<OrderingTerm Function($DictEntriesTable)> get _order => [
+        (t) => OrderingTerm.asc(t.builtIn),
         (t) => OrderingTerm.asc(t.sortOrder),
         (t) => OrderingTerm.asc(t.label),
       ];

@@ -6,7 +6,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ggjb/app/providers.dart';
 import 'package:ggjb/app/theme.dart';
 import 'package:ggjb/data/db/app_database.dart';
-import 'package:ggjb/domain/date_period.dart';
 import 'package:ggjb/domain/money.dart';
 import 'package:ggjb/features/operating/operating_cost_page.dart';
 
@@ -21,7 +20,7 @@ void main() {
     await db.close();
   });
 
-  Widget host({DashboardFilter filter = DashboardFilter.all}) => ProviderScope(
+  Widget host() => ProviderScope(
     overrides: [
       databaseProvider.overrideWithValue(db),
       deviceIdProvider.overrideWithValue('dev-test'),
@@ -31,7 +30,7 @@ void main() {
       theme: buildAppTheme(
         Brightness.light,
       ).copyWith(splashFactory: NoSplash.splashFactory),
-      home: OperatingCostPage(filter: filter),
+      home: const OperatingCostPage(),
     ),
   );
 
@@ -91,7 +90,7 @@ void main() {
     await tester.pumpWidget(host());
     await settle(tester);
 
-    expect(find.text('房租'), findsOneWidget);
+    expect(find.text('房租'), findsWidgets);
     expect(find.text('快递费'), findsOneWidget);
     expect(find.text(Money(301200).toYuanString()), findsWidgets);
     expect(find.text('还没记过运营成本'), findsNothing);
@@ -124,7 +123,7 @@ void main() {
     expect(rows.single.deviceId, 'dev-test');
 
     expect(find.text('记一笔运营成本'), findsNothing);
-    expect(find.text('水电'), findsOneWidget);
+    expect(find.text('水电'), findsWidgets);
     expect(find.text(Money(8880).toYuanString()), findsWidgets);
 
     await teardownTree(tester);
@@ -151,12 +150,12 @@ void main() {
   });
 
   testWidgets('点已有条目打开编辑，改金额后库里与合计同步', (tester) async {
-    await put('o1', '房租', 300000);
+    await put('o1', '房租', 300000, note: '测试备注');
 
     await tester.pumpWidget(host());
     await settle(tester);
 
-    await tester.tap(find.text('房租'));
+    await tester.tap(find.text('测试备注'));
     await settle(tester);
     expect(find.text('改一下'), findsOneWidget);
 
@@ -212,24 +211,44 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('筛选非全部时，过滤之外的记录不出现', (tester) async {
-    await put('old', '房租', 100000, spentAt: DateTime(2026, 1, 5, 10));
-    await put('new', '水电', 20000, spentAt: DateTime(2026, 3, 7, 10));
+  testWidgets('筛选本月能看到今天的记录', (tester) async {
+    final now = DateTime.now();
+    await put('today', '房租', 10000, spentAt: now);
 
-    await tester.pumpWidget(
-      host(
-        filter: DashboardFilter(
-          range: DateRange(
-            from: DateTime(2026, 3, 1),
-            to: DateTime(2026, 3, 31),
-          ),
-        ),
-      ),
-    );
+    await tester.pumpWidget(host());
     await settle(tester);
 
-    expect(find.text('水电'), findsOneWidget);
-    expect(find.text('房租'), findsNothing);
+    // 打开筛选 → 本月 → 应用
+    await tester.tap(find.text('全部时间'));
+    await settle(tester);
+    await tester.tap(find.text('本月'));
+    await tester.pump();
+    await tester.tap(find.text('应用'));
+    await settle(tester);
+
+    expect(find.text('房租'), findsWidgets);
+    expect(find.text(Money(10000).toYuanString()), findsWidgets);
+
+    await teardownTree(tester);
+  });
+
+  testWidgets('点分组小计只留该细项的明细', (tester) async {
+    await put('old', '房租', 100000, spentAt: DateTime(2026, 1, 5, 10), note: '旧账');
+    await put('new', '水电', 20000, spentAt: DateTime(2026, 3, 7, 10), note: '新账');
+
+    await tester.pumpWidget(host());
+    await settle(tester);
+
+    expect(find.text('旧账'), findsOneWidget);
+    expect(find.text('新账'), findsOneWidget);
+
+    // 点分组小计里的「水电」→ 列表只剩水电
+    await tester.tap(find.text('水电').first);
+    await settle(tester);
+
+    expect(find.text('只看「水电」，共 1 笔；再点一次该分组取消'), findsOneWidget);
+    expect(find.text('新账'), findsOneWidget);
+    expect(find.text('旧账'), findsNothing);
 
     await teardownTree(tester);
   });

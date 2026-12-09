@@ -20,6 +20,15 @@ Future<void> main() async {
   // 老用户装上安装包会看到空白，以为数据全丢了。
   await AppPaths.migrateLegacyIfNeeded();
 
+  // 升级到 v10 之前先备份：升级是单向的，旧版打不开新库，
+  // 没有备份就没有退路。备份失败直接停在错误页，不带旧库继续升级。
+  try {
+    await AppPaths.backupBeforeUpgrade();
+  } catch (e) {
+    runApp(_BackupFailedApp(message: '$e'));
+    return;
+  }
+
   final db = AppDatabase(
     driftDatabase(
       name: 'ggjb',
@@ -68,6 +77,45 @@ class GgjbApp extends ConsumerWidget {
       darkTheme: buildAppTheme(Brightness.dark),
       themeMode: mode,
       home: const HomeShell(),
+    );
+  }
+}
+
+/// 备份失败时的兜底页：不打开数据库，避免没有退路的单向升级。
+class _BackupFailedApp extends StatelessWidget {
+  const _BackupFailedApp({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      home: Scaffold(
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.error_outline, size: 48, color: Colors.red),
+                const SizedBox(height: 12),
+                const Text(
+                  '升级前备份失败，已停止启动',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 8),
+                Text(message, textAlign: TextAlign.center),
+                const SizedBox(height: 8),
+                const Text(
+                  '请确认程序目录可写，或手动把 data/ggjb.sqlite 复制一份后再重试。',
+                  textAlign: TextAlign.center,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -134,4 +135,56 @@ class AppPaths {
       // 迁移失败不该拦住启动：最多是看到空库，旧的还在原处。
     }
   }
+
+  /// 升级到 schema v10 之前把库备份一份。
+  ///
+  /// 只备份 **user_version < 10** 的库：全新安装的 v10 库第二次启动时
+  /// 不能把自己复制成 `.bak-v9-*`，否则回滚判断会被误导。
+  /// 只备份一次：成功后在同级写 `<db>.v10-backup` 标记，之后启动直接跳过。
+  /// -wal / -shm 一起复制：WAL 模式下只拷主文件会丢最近写入。
+  static Future<File?> backupBeforeUpgrade({String? sourcePath}) async {
+    final src = File(sourcePath ?? await databasePath());
+    if (!await src.exists()) return null;
+
+    final version = await _userVersionOf(src);
+    if (version >= 10) return null;
+
+    final marker = File('${src.path}.v10-backup');
+    if (await marker.exists()) return null;
+
+    final now = DateTime.now();
+    final stamp =
+        '${now.year}'
+        '${_two(now.month)}${_two(now.day)}-'
+        '${_two(now.hour)}${_two(now.minute)}${_two(now.second)}';
+    final backup = await src.copy('${src.path}.bak-v$version-$stamp');
+
+    for (final suffix in const ['-wal', '-shm']) {
+      final extra = File('${src.path}$suffix');
+      if (await extra.exists()) {
+        await extra.copy('${backup.path}$suffix');
+      }
+    }
+
+    await marker.writeAsString(now.toIso8601String(), flush: true);
+    return backup;
+  }
+
+  /// SQLite 头 64 字节里 offset 60 是 4 字节大端的 user_version。
+  ///
+  /// 这里不能用 sqlite3 包：它只是 dev dependency，lib 里 import 会让
+  /// release 构建失败；备份又发生在库打开之前，只能读头部。
+  static Future<int> _userVersionOf(File file) async {
+    final raf = await file.open();
+    try {
+      final header = await raf.read(64);
+      if (header.length < 64) return 0;
+      return ByteData.sublistView(header).getUint32(60, Endian.big);
+    } finally {
+      await raf.close();
+    }
+  }
+
+  static String _two(int v) => v < 10 ? '0$v' : '$v';
+
 }

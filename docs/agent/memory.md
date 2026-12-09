@@ -118,6 +118,11 @@
 - 编辑页切换品牌要清空已选型号，否则会出现「Apple 品牌 + 小米机型」。
   `TextEditingController` 手输每敲一个字都触发 listener，**必须用 `_lastBrand` 比对**再 clear，
   否则用户打第一个字母型号就被清掉。
+- **排序：用户自建的排在全部内置项之前**。`DictDao._order` = `built_in asc, sort_order asc, label asc`；
+  下拉弹窗、字典管理页、机型子项共用这一条，顺序是查询结果不落库，两端算出来一致。
+- **下拉框右上角可直接新增**（`DictSheet` 顶栏「+」）。写库路径与底部「加进字典」共用
+  `_addLabel()`：父项 label → id 反查、`dictEntriesProvider` 失效、成功后 pop 选中值；
+  空值不写，重名由 `DictDao.insert` 的同名复用处理，不会产生第二条。
 
 ## 8. 视觉体系（0004）
 
@@ -321,6 +326,64 @@ if (x) ...,
 - **打印机地址不落库**：`local_devices` 加列会升 `schemaVersion`（6→7），同步前版本比对
   会拦住旧对端。打印是低频动作，重启重连一次比一次库迁移便宜。
 - 指令集按 TSPL 实现；若现场机型是 CPCL / ESC-POS，只改 `buildLabelCommands` 一个函数。
+
+## 17. 开发迭代（热重载，不走打包）
+
+- 起开发版（cwd `app/`）：`D:\develop\flutter\fvm\versions\3.47.1\bin\flutter.bat run -d windows --no-pub`。
+  首次 debug 构建约 1 分钟；之后改 Dart 文件在 flutter run 的终端按 `r`，
+  实测 `Reloaded 1 of 2554 libraries in 1,068ms` —— 不用 `flutter build`、不出安装包。
+- **开发版数据与真实库隔离**：debug exe 在 `app/build/windows/x64/runner/Debug/`，
+  库落在 `Debug/data/ggjb.sqlite`；真实库在 `dist/data/ggjb.sqlite`（release 从 `dist/` 起）。
+  要用真实数据试：先关开发版，把 `dist/data/ggjb.sqlite` **复制**过去再 `flutter run`，绝不回写。
+- **热重载只管 Dart 侧**：改 `pubspec.yaml`、原生插件或 `windows/` 下的 C++，必须停掉重跑。
+- **被 Ctrl+C 打断的构建会留下 msbuild/cl/cmake 进程占住 PDB**，下一次构建报
+  `error C1041: 无法打开程序数据库`。`taskkill /F /IM cl.exe /IM msbuild.exe /IM cmake.exe`
+  清干净再起，不是代码问题（2026-12-09 踩过）。同一条也适用于 Gradle 抢锁。
+- **debug 会暴露 release 看不见的断言**：设置页 `ListTile(设备名)` 外套了带底色的
+  `DecoratedBox`（`app/lib/features/settings/settings_page.dart:247`），控制台每帧刷
+  `ListTile background color or ink splashes may be invisible`，把热重载日志淹掉。
+  release 不构建断言所以此前没人发现，改法是给该 ListTile 包一层 `Material(type: MaterialType.transparency)`。
+
+## 18. 三类账本（1.12.0）
+
+- 口径：**手机类 = items + expenses**，**运营类 = operating_costs**，**总类 = 手机毛利 − 运营支出**。
+  归口由「数据落在哪张表」决定，不新增 `book` 列，`schemaVersion` 仍是 7。
+- **手机毛利 = 卖货回款 − 已售手机成本 − 已售单杂费**。三个数在 `ProfitAggregate` 上：
+  `sellProceedsCents` / `closedBuyCostCents` / `closedExpenseCents`；在库占用（`capitalOccupiedCents`）
+  只展示，不进毛利。`realizedCostCents` 仍是「买入 + 费用」，只做利润率分母，别拿来对毛利。
+- **手机毛利 = 已收货款 − 手机成本 − 总杂费**，四项一律只算**已到账（completed）**的单子。
+  域层用 `receivedProceedsCents` / `receivedBuyCostCents` / `receivedExpenseCents` 和
+  `receivedProfitCents`；`closed*` / `sellProceedsCents` 是全量口径，别混用。
+  已卖出没到账的单只出现在「待收货款 / 未到手利润」，在库只算占用。
+- **明细页时间筛选默认「买入或卖出」**（`DateField.both`，SQL 里 buy OR sell），
+  两处筛选弹窗都有「今天」快捷入口。只按卖出日期筛会把今天刚买、还没卖的单子筛没 —— 这是它存在的理由。
+- **生活开销全额计入运营类**（吃饭 / 加油 / 高速 / 家居），不单列生活子账 —— 用户 2026-12-09 决策 A。
+  想改成「生活不计入利润」需要给 `operating_costs` 加列并升 schema，两端必须同升，先报备。
+- **商品分类（27 项）只做商品属性与搜索**，不参与任何账目合计；看板底部的「按分类 / 按渠道盈亏排行」
+  已移除，`StatDao` 与 `categoryStatsProvider` / `platformStatsProvider` 保留未删（导出与后续报表可能用）。
+- 导航四项：**总类 / 手机 / 运营 / 设置**，总类为首页。总类页三行总账，点前两行是**切 tab**
+  （`onOpenBucket(1/2)`），不是 push；运营页是导航页、没有返回键，细项分组在
+  `lib/domain/operating_groups.dart`（检测设备→工具，加油/高速→出行，未知→其他）。
+- 手机类页的「记一笔」走公共入口 `openItemEditor()`（`features/item_edit/item_open.dart`），
+  和明细列表共用一份；明细页仍从手机类页的「全部明细」进入。
+
+## 19. 退货退款与售后（v10 商品级）
+
+- **轮次模型已退役**：v10 起不再按 `sale_cycles` 记账；`sale_cycles` / `expenses.cycle_id` / `after_sales.cycle_id` 保留为历史列，账不读；新成交 / 退货 / 报废 / 编辑 / 导入都不再写轮次（旧表 28 条仅作历史）；退款只记当前商品 `items.refund_cents / refund_received / returned_at / return_note`。
+- **手机成本 = 买入 + 所有费用**（商品级，不按轮分摊）；卖出 = 卖价 − 手机成本 − 售后；退货 = `(到账?卖价:0) − 退款 − 售后`，成本留在在途；报废 = −手机成本 − 售后。
+- **退款默认 = 原卖价，可改到 0..卖价**；`sold` 也可退；再上架 / 再卖 / 报废会清零退款字段，历史退款不再单独保留（用户 2026-12-09 明确选 C）。
+- **详情页**：手机成本卡（买入 + 费用合计 + 成本合计）、在途成本；不再有成交轮次、轮次下拉、费用轮次标签。
+- **退货页 / 售后页**：按商品显示；退货页只列当前 `status=returned` 的商品，售后页按记录日期。
+- **汇总**：总利润 = 已到账 + 待到账 + 退货（净退款−售后）+ 报废 − 运营；`了结亏损` 只收负数，是视角卡；在途 = 在库/在架/已退货的买入+费用。
+- **日期归集**：成交按 `sell_date`，退货按 `items.returned_at`，报废按 `updated_at`；在途不受区间影响。
+- **schemaVersion = 10**：`items` 加退款四列；迁移把「当前已退货」商品的最新 v9 returned 轮退款搬回商品；`sale_cycles` 保留但不再读写。迁移前备份 `.bak-v9-*` + `.v10-backup`。
+- **Excel**：三张表（商品 / 费用明细 / 售后），商品表末尾有退款四列（退款金额/到账/退货日期/备注）；旧的「成交轮次」文件导入时用最新 returned 轮回填商品退款；不再有「成交轮次」sheet 与「轮次」列。
+- **在途**：在库/在架本金 = 买入 + 费用 + 售后；已退货本金 = 买入 + 费用；详情页「在途成本」与列表「本金」一致。
+- **退货详情**：已退货商品在详情页有「退货」卡（退款金额 / 到账 / 日期 / 备注）。
+- **费用**：v8 迁移的旧费用全部是「商品底价」，手机成本包含它们；编辑页不再有轮次下拉，费用按商品整体编辑/删除。
+- **同步**：`sale_cycles` 仍在同步表里但没有 UI 读它；两端必须同升 v10。
+- **审计修复（保留）**：头部「手机毛利」/总账「净利」用 `totalProfitCents`，设置「累计净到手」用 `netAfterOperatingCents`；备份先读 SQLite 头 offset 60 的 `user_version`，>= 10 不自备份。
+
 
 ## 14. 二维码与扫码（1.7.0）
 

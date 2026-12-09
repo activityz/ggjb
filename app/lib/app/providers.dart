@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kIsWeb;
+import 'package:drift/drift.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -181,9 +182,8 @@ final itemListProvider = StreamProvider.family<List<ItemListRow>, ItemFilter>((
   // 亏损判据要跨商品表与费用表算单笔利润，SQL 里另写一套迟早会和
   // ProfitLine 漂移，所以在这里按同一份口径过滤。
   return stream.map(
-    (rows) => rows
-        .where((row) => (row.profitLine.profitCents ?? 0) < 0)
-        .toList(growable: false),
+    (rows) =>
+        rows.where((row) => row.hasLoss).toList(growable: false),
   );
 });
 
@@ -249,7 +249,43 @@ final profitSummaryProvider =
             to: filter.range.endExclusive,
           )
           .first;
-      return agg.withOperatingCost(operating);
+
+      // 售后卡与 AfterSalesPage 必须同口径：按售后记录的发生日期筛，
+      // 而不是按轮次行（asset 行不受区间限制，会串月）。
+      final db = ref.watch(databaseProvider);
+      final afterQuery = db.select(db.afterSales)
+        ..where((t) => t.deletedAt.isNull());
+      final from = filter.range.startInclusive;
+      final to = filter.range.endExclusive;
+      if (from != null) {
+        afterQuery.where((t) => t.happenedAt.isBiggerOrEqualValue(from));
+      }
+      if (to != null) {
+        afterQuery.where((t) => t.happenedAt.isSmallerThanValue(to));
+      }
+      final afterRows = await afterQuery.get();
+      var afterTotal = 0;
+      var afterCount = 0;
+      var afterInPnl = 0;
+      var afterCapitalized = 0;
+      for (final a in afterRows) {
+        afterTotal += a.amountCents;
+        afterCount++;
+        if (a.cycleId == null) {
+          afterCapitalized += a.amountCents;
+        } else {
+          afterInPnl += a.amountCents;
+        }
+      }
+
+      return agg
+          .withOperatingCost(operating)
+          .withAfterSaleCash(
+            totalCents: afterTotal,
+            count: afterCount,
+            inPnlCents: afterInPnl,
+            capitalizedCents: afterCapitalized,
+          );
     });
 
 final statDaoProvider = Provider<StatDao>(
@@ -468,3 +504,53 @@ final syncControllerProvider = Provider<SyncController>((ref) {
   ref.onDispose(controller.dispose);
   return controller;
 });
+
+/// 当前已退货的商品（按退货日期筛）。
+final returnsProvider =
+    FutureProvider.family<List<Item>, DashboardFilter>((ref, filter) async {
+      ref.watch(syncTickProvider);
+      final db = ref.watch(databaseProvider);
+      final q = db.select(db.items)
+        ..where(
+          (t) =>
+              t.deletedAt.isNull() &
+              t.status.equalsValue(ItemStatus.returned),
+        );
+      final from = filter.range.startInclusive;
+      final to = filter.range.endExclusive;
+      if (from != null) q.where((t) => t.returnedAt.isBiggerOrEqualValue(from));
+      if (to != null) q.where((t) => t.returnedAt.isSmallerThanValue(to));
+      q.orderBy([(t) => OrderingTerm.desc(t.returnedAt)]);
+      return q.get();
+    });
+
+/// 售后记录（按发生日期筛）。
+final afterSalesProvider =
+    FutureProvider.family<List<AfterSale>, DashboardFilter>((ref, filter) async {
+      ref.watch(syncTickProvider);
+      final db = ref.watch(databaseProvider);
+      final q = db.select(db.afterSales)..where((t) => t.deletedAt.isNull());
+      final from = filter.range.startInclusive;
+      final to = filter.range.endExclusive;
+      if (from != null) q.where((t) => t.happenedAt.isBiggerOrEqualValue(from));
+      if (to != null) q.where((t) => t.happenedAt.isSmallerThanValue(to));
+      q.orderBy([(t) => OrderingTerm.desc(t.happenedAt)]);
+      return q.get();
+    });
+
+/// 一组商品 id → 标题，给退货/售后明细列表显示用。
+///
+/// 参数是「排序后用逗号拼起来的 id 串」而不是 Set：Riverpod 的 family 用 `==`
+/// 做 key，Set 每次重建都是新对象，会变成每帧新建一个 provider（页面空转）。
+final itemTitlesProvider =
+    FutureProvider.family<Map<String, String>, String>((ref, idsKey) async {
+      final ids = idsKey.isEmpty
+          ? const <String>[]
+          : idsKey.split(',');
+      if (ids.isEmpty) return const {};
+      final db = ref.watch(databaseProvider);
+      final rows = await (db.select(
+        db.items,
+      )..where((t) => t.id.isIn(ids))).get();
+      return {for (final row in rows) row.id: row.title};
+    });

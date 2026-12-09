@@ -104,7 +104,7 @@ void main() {
     await settle(tester);
     expect(find.text('商品详情'), findsOneWidget);
     // 状态按钮在页面底部，先把列表滚到底。
-    for (var i = 0; i < 8; i++) {
+    for (var i = 0; i < 12; i++) {
       await tester.drag(find.byType(ListView).first, const Offset(0, -400));
       await tester.pump();
     }
@@ -186,12 +186,16 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1600));
 
     expect((await rowOf('i1'))!.status, ItemStatus.completed);
+    for (var i = 0; i < 12; i++) {
+      await tester.drag(find.byType(ListView).first, const Offset(0, -400));
+      await tester.pump();
+    }
     expect(find.text('退回已卖出'), findsOneWidget);
 
     await teardownTree(tester);
   });
 
-  testWidgets('退货把卖出价和卖出日期一起清掉', (tester) async {
+  testWidgets('退货保留成交信息并写入退款记录', (tester) async {
     await put(
       'i1',
       ItemStatus.sold,
@@ -202,13 +206,45 @@ void main() {
 
     await tester.tap(find.text('买家退货'));
     await settle(tester);
-    await tester.tap(find.widgetWithText(FilledButton, '确定'));
+    // 退款默认等于卖价，可改；这里只填备注。
+    await tester.enterText(
+      find.widgetWithText(TextField, '备注'),
+      '买家嫌电池',
+    );
+    await tester.tap(find.text('确认退货'));
     await settle(tester);
 
     final row = await rowOf('i1');
     expect(row!.status, ItemStatus.returned);
-    expect(row.sellPriceCents, isNull);
-    expect(row.sellDate, isNull);
+    expect(row.sellPriceCents, 150000);
+    expect(row.sellDate, isNotNull);
+    expect(row.refundCents, 150000);
+    expect(row.refundReceived, isTrue);
+    expect(row.returnNote, '买家嫌电池');
+
+    await teardownTree(tester);
+  });
+
+  testWidgets('已到账也能直接退货并写退款记录', (tester) async {
+    await put(
+      'i1',
+      ItemStatus.completed,
+      sellCents: 150000,
+      sellDate: DateTime(2026, 2, 1),
+    );
+    await open(tester, 'i1');
+
+    await tester.tap(find.text('买家退货'));
+    await settle(tester);
+    expect(find.text('确认退货'), findsOneWidget);
+    await tester.tap(find.text('确认退货'));
+    await settle(tester);
+
+    final row = await rowOf('i1');
+    expect(row!.status, ItemStatus.returned);
+    expect(row.sellPriceCents, 150000);
+    expect(row.refundCents, 150000);
+    expect(row.refundReceived, isTrue);
 
     await teardownTree(tester);
   });
@@ -221,6 +257,45 @@ void main() {
     await settle(tester);
 
     expect((await rowOf('i1'))!.status, ItemStatus.sold);
+
+    await teardownTree(tester);
+  });
+
+  testWidgets('详情页显示手机成本与在途成本', (tester) async {
+    await put('i1', ItemStatus.returned, sellCents: 150000);
+    await (db.update(db.items)..where((t) => t.id.equals('i1'))).write(
+      ItemsCompanion(
+        refundCents: const Value(150000),
+        refundReceived: const Value(true),
+        returnedAt: Value(DateTime(2026, 2, 1)),
+      ),
+    );
+
+    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          deviceIdProvider.overrideWithValue('dev-test'),
+          deviceNameProvider.overrideWithValue('测试设备'),
+        ],
+        child: MaterialApp(
+          theme: buildAppTheme(
+            Brightness.light,
+          ).copyWith(splashFactory: NoSplash.splashFactory),
+          home: const _Launcher(itemId: 'i1'),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text('打开详情'));
+    await settle(tester);
+
+    expect(find.text('手机成本'), findsOneWidget);
+    expect(find.text('在途成本'), findsOneWidget);
+    expect(find.text('费用合计'), findsWidgets);
 
     await teardownTree(tester);
   });

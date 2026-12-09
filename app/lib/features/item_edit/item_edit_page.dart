@@ -50,6 +50,16 @@ class _ItemEditPageState extends ConsumerState<ItemEditPage> {
 
   final _expenses = <_ExpenseEditRow>[];
 
+  /// 退货 / 报废商品的原始卖价与日期：保存时必须原样写回，不能清空。
+  int? _originalSellPrice;
+  DateTime? _originalSellDate;
+
+  /// v10 商品级退款：编辑页不编辑，保存时原样写回，避免一次编辑把退款清零。
+  int _refundCents = 0;
+  bool _refundReceived = false;
+  DateTime? _returnedAt;
+  String? _returnNote;
+
   ItemStatus _status = ItemStatus.inStock;
   DateTime? _buyDate;
   DateTime? _sellDate;
@@ -112,6 +122,12 @@ class _ItemEditPageState extends ConsumerState<ItemEditPage> {
       _status = item.status;
       _buyDate = item.buyDate;
       _sellDate = item.sellDate;
+      _originalSellPrice = item.sellPriceCents;
+      _originalSellDate = item.sellDate;
+      _refundCents = item.refundCents;
+      _refundReceived = item.refundReceived;
+      _returnedAt = item.returnedAt;
+      _returnNote = item.returnNote;
 
       // 只用库里的值，不做任何预填：老单据本来就不知道保修，
       // 拿买入日/今天去补一个「保修开始」等于编数据。
@@ -343,11 +359,21 @@ class _ItemEditPageState extends ConsumerState<ItemEditPage> {
           _section('卖出情况'),
           DropdownButtonFormField<ItemStatus>(
             initialValue: _status,
-            decoration: const InputDecoration(labelText: '状态'),
+            decoration: InputDecoration(
+              labelText: '状态',
+              helperText: widget.itemId == null
+                  ? null
+                  : '已保存的记录不能在这里改状态，请到详情页操作',
+            ),
             items: ItemStatus.values
+                .where(
+                  (s) => widget.itemId != null || s != ItemStatus.returned,
+                )
                 .map((s) => DropdownMenuItem(value: s, child: Text(s.label)))
                 .toList(),
-            onChanged: _onStatusChanged,
+            // 编辑已有记录时状态只读：状态流转带着卖出价、到账、退款留痕、
+            // 售后这些副作用，只能走详情页的操作按钮，不能从表单里改。
+            onChanged: widget.itemId == null ? _onStatusChanged : null,
           ),
           if (isSellSide) ...[
             const SizedBox(height: 12),
@@ -362,7 +388,7 @@ class _ItemEditPageState extends ConsumerState<ItemEditPage> {
                               const TextInputType.numberWithOptions(decimal: true),
                         )
                       : const _Hint(
-                          '退货 / 报废不填卖出价，亏损按「买入价 + 费用」自动计',
+                          '退货保留原卖价与卖出日期；报废不填卖出价，底价全额计亏',
                         ),
                 ),
                 if (_status == ItemStatus.sold) const SizedBox(width: 12),
@@ -534,53 +560,66 @@ class _ItemEditPageState extends ConsumerState<ItemEditPage> {
     final row = _expenses[index];
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            flex: 3,
-            child: DropdownButtonFormField<ExpenseKind>(
-              initialValue: row.kind,
-              decoration: const InputDecoration(labelText: '种类'),
-              isDense: true,
-              items: ExpenseKind.values
-                  .map((k) => DropdownMenuItem(value: k, child: Text(k.label)))
-                  .toList(),
-              onChanged: (v) {
-                if (v != null) setState(() => row.kind = v);
-              },
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            flex: 2,
-            child: DropdownButtonFormField<ExpenseSide>(
-              initialValue: row.side,
-              decoration: const InputDecoration(labelText: '侧'),
-              isDense: true,
-              items: ExpenseSide.values
-                  .map((s) => DropdownMenuItem(value: s, child: Text(s.label)))
-                  .toList(),
-              onChanged: (v) {
-                if (v != null) setState(() => row.side = v);
-              },
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            flex: 3,
-            child: TextField(
-              controller: row.amount,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
-              decoration: const InputDecoration(labelText: '金额'),
-            ),
-          ),
-          IconButton(
-            tooltip: '删除这条费用',
-            onPressed: () => setState(() {
-              _expenses.removeAt(index).dispose();
-            }),
-            icon: const Icon(Icons.remove_circle_outline),
+          Row(
+            children: [
+              Expanded(
+                flex: 3,
+                child: DropdownButtonFormField<ExpenseKind>(
+                  initialValue: row.kind,
+                  decoration: const InputDecoration(labelText: '种类'),
+                  isDense: true,
+                  items: ExpenseKind.values
+                      .map(
+                        (k) => DropdownMenuItem(value: k, child: Text(k.label)),
+                      )
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setState(() => row.kind = v);
+                  },
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 2,
+                child: DropdownButtonFormField<ExpenseSide>(
+                  initialValue: row.side,
+                  decoration: const InputDecoration(labelText: '侧'),
+                  isDense: true,
+                  items: ExpenseSide.values
+                      .map(
+                        (s) => DropdownMenuItem(value: s, child: Text(s.label)),
+                      )
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setState(() => row.side = v);
+                  },
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 3,
+                child: TextField(
+                  controller: row.amount,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  inputFormatters: [
+                    FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+                  ],
+                  decoration: const InputDecoration(labelText: '金额'),
+                ),
+              ),
+              IconButton(
+                tooltip: '删除这条费用',
+                onPressed: () => setState(() {
+                  _expenses.removeAt(index).dispose();
+                }),
+                icon: const Icon(Icons.remove_circle_outline),
+              ),
+            ],
           ),
         ],
       ),
@@ -589,10 +628,13 @@ class _ItemEditPageState extends ConsumerState<ItemEditPage> {
 
   void _addExpense() {
     setState(() {
+      final side = _status == ItemStatus.sold
+          ? ExpenseSide.sell
+          : ExpenseSide.buy;
       _expenses.add(
         _ExpenseEditRow(
           kind: ExpenseKind.shipping,
-          side: _status == ItemStatus.sold ? ExpenseSide.sell : ExpenseSide.buy,
+          side: side,
           amount: TextEditingController(),
           note: '',
         ),
@@ -708,6 +750,8 @@ class _ItemEditPageState extends ConsumerState<ItemEditPage> {
 
     // 价格一律必填：只要状态已经跨过「卖出」这条线，就必须知道卖了多少钱，
     // 否则利润永远算不出来（会静默按 0 计，等于记了一笔假账）。
+    final preserveSell =
+        _status == ItemStatus.returned || _status == ItemStatus.scrapped;
     final needsSellPrice = _status.isRealized;
     final sellText = _sellPrice.text.trim();
     if (needsSellPrice && sellText.isEmpty) {
@@ -795,8 +839,12 @@ class _ItemEditPageState extends ConsumerState<ItemEditPage> {
           sourcePlatform: _emptyToNull(_sourcePlatform.text),
           buyDate: _buyDate,
           buyPriceCents: buy.cents,
-          sellDate: needsSellPrice ? (_sellDate ?? DateTime.now()) : null,
-          sellPriceCents: needsSellPrice ? (sell?.cents) : null,
+          sellDate: preserveSell
+              ? _originalSellDate
+              : (needsSellPrice ? (_sellDate ?? DateTime.now()) : null),
+          sellPriceCents: preserveSell
+              ? _originalSellPrice
+              : (needsSellPrice ? (sell?.cents) : null),
           sellPlatform: _emptyToNull(_sellPlatform.text),
           note: _emptyToNull(_note.text),
           batteryHealth: battery,
@@ -811,6 +859,10 @@ class _ItemEditPageState extends ConsumerState<ItemEditPage> {
           warrantyStatus: _warrantyStatus,
           warrantyStart: _warrantyStatus.hasDates ? _warrantyStart : null,
           warrantyEnd: _warrantyStatus.hasDates ? _warrantyEnd : null,
+          refundCents: _refundCents,
+          refundReceived: _refundReceived,
+          returnedAt: _returnedAt,
+          returnNote: _returnNote,
         ),
         expenseDrafts,
       );

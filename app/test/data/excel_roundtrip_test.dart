@@ -163,4 +163,5 @@ void main() {
     expect(visible.single.itemId, 'a');
     expect(visible.single.amountCents, 2500);
   });
+
 }

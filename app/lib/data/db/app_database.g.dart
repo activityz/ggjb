@@ -332,6 +332,55 @@ class $ItemsTable extends Items with TableInfo<$ItemsTable, Item> {
         type: DriftSqlType.dateTime,
         requiredDuringInsert: false,
       );
+  static const VerificationMeta _refundCentsMeta = const VerificationMeta(
+    'refundCents',
+  );
+  @override
+  late final GeneratedColumn<int> refundCents = GeneratedColumn<int>(
+    'refund_cents',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _refundReceivedMeta = const VerificationMeta(
+    'refundReceived',
+  );
+  @override
+  late final GeneratedColumn<bool> refundReceived = GeneratedColumn<bool>(
+    'refund_received',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("refund_received" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _returnedAtMeta = const VerificationMeta(
+    'returnedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> returnedAt = GeneratedColumn<DateTime>(
+    'returned_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _returnNoteMeta = const VerificationMeta(
+    'returnNote',
+  );
+  @override
+  late final GeneratedColumn<String> returnNote = GeneratedColumn<String>(
+    'return_note',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -365,6 +414,10 @@ class $ItemsTable extends Items with TableInfo<$ItemsTable, Item> {
     serial,
     merchantWarrantyStart,
     merchantWarrantyEnd,
+    refundCents,
+    refundReceived,
+    returnedAt,
+    returnNote,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -600,6 +653,36 @@ class $ItemsTable extends Items with TableInfo<$ItemsTable, Item> {
         ),
       );
     }
+    if (data.containsKey('refund_cents')) {
+      context.handle(
+        _refundCentsMeta,
+        refundCents.isAcceptableOrUnknown(
+          data['refund_cents']!,
+          _refundCentsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('refund_received')) {
+      context.handle(
+        _refundReceivedMeta,
+        refundReceived.isAcceptableOrUnknown(
+          data['refund_received']!,
+          _refundReceivedMeta,
+        ),
+      );
+    }
+    if (data.containsKey('returned_at')) {
+      context.handle(
+        _returnedAtMeta,
+        returnedAt.isAcceptableOrUnknown(data['returned_at']!, _returnedAtMeta),
+      );
+    }
+    if (data.containsKey('return_note')) {
+      context.handle(
+        _returnNoteMeta,
+        returnNote.isAcceptableOrUnknown(data['return_note']!, _returnNoteMeta),
+      );
+    }
     return context;
   }
 
@@ -737,6 +820,22 @@ class $ItemsTable extends Items with TableInfo<$ItemsTable, Item> {
         DriftSqlType.dateTime,
         data['${effectivePrefix}merchant_warranty_end'],
       ),
+      refundCents: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}refund_cents'],
+      )!,
+      refundReceived: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}refund_received'],
+      )!,
+      returnedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}returned_at'],
+      ),
+      returnNote: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}return_note'],
+      ),
     );
   }
 
@@ -831,6 +930,18 @@ class Item extends DataClass implements Insertable<Item> {
 
   /// 商家保修到期日。与开始日一起构成给买家的承诺区间。
   final DateTime? merchantWarrantyEnd;
+
+  /// 当前这一次退货实际退出去的钱（分）。只有 returned 状态有意义。
+  final int refundCents;
+
+  /// 退货时钱是否到过账。
+  final bool refundReceived;
+
+  /// 退货日期（只有 returned 状态有意义）。
+  final DateTime? returnedAt;
+
+  /// 退货备注。
+  final String? returnNote;
   const Item({
     required this.id,
     required this.title,
@@ -863,6 +974,10 @@ class Item extends DataClass implements Insertable<Item> {
     this.serial,
     this.merchantWarrantyStart,
     this.merchantWarrantyEnd,
+    required this.refundCents,
+    required this.refundReceived,
+    this.returnedAt,
+    this.returnNote,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -954,6 +1069,14 @@ class Item extends DataClass implements Insertable<Item> {
     if (!nullToAbsent || merchantWarrantyEnd != null) {
       map['merchant_warranty_end'] = Variable<DateTime>(merchantWarrantyEnd);
     }
+    map['refund_cents'] = Variable<int>(refundCents);
+    map['refund_received'] = Variable<bool>(refundReceived);
+    if (!nullToAbsent || returnedAt != null) {
+      map['returned_at'] = Variable<DateTime>(returnedAt);
+    }
+    if (!nullToAbsent || returnNote != null) {
+      map['return_note'] = Variable<String>(returnNote);
+    }
     return map;
   }
 
@@ -1034,6 +1157,14 @@ class Item extends DataClass implements Insertable<Item> {
       merchantWarrantyEnd: merchantWarrantyEnd == null && nullToAbsent
           ? const Value.absent()
           : Value(merchantWarrantyEnd),
+      refundCents: Value(refundCents),
+      refundReceived: Value(refundReceived),
+      returnedAt: returnedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(returnedAt),
+      returnNote: returnNote == null && nullToAbsent
+          ? const Value.absent()
+          : Value(returnNote),
     );
   }
 
@@ -1080,6 +1211,10 @@ class Item extends DataClass implements Insertable<Item> {
       merchantWarrantyEnd: serializer.fromJson<DateTime?>(
         json['merchantWarrantyEnd'],
       ),
+      refundCents: serializer.fromJson<int>(json['refundCents']),
+      refundReceived: serializer.fromJson<bool>(json['refundReceived']),
+      returnedAt: serializer.fromJson<DateTime?>(json['returnedAt']),
+      returnNote: serializer.fromJson<String?>(json['returnNote']),
     );
   }
   @override
@@ -1119,6 +1254,10 @@ class Item extends DataClass implements Insertable<Item> {
         merchantWarrantyStart,
       ),
       'merchantWarrantyEnd': serializer.toJson<DateTime?>(merchantWarrantyEnd),
+      'refundCents': serializer.toJson<int>(refundCents),
+      'refundReceived': serializer.toJson<bool>(refundReceived),
+      'returnedAt': serializer.toJson<DateTime?>(returnedAt),
+      'returnNote': serializer.toJson<String?>(returnNote),
     };
   }
 
@@ -1154,6 +1293,10 @@ class Item extends DataClass implements Insertable<Item> {
     Value<String?> serial = const Value.absent(),
     Value<DateTime?> merchantWarrantyStart = const Value.absent(),
     Value<DateTime?> merchantWarrantyEnd = const Value.absent(),
+    int? refundCents,
+    bool? refundReceived,
+    Value<DateTime?> returnedAt = const Value.absent(),
+    Value<String?> returnNote = const Value.absent(),
   }) => Item(
     id: id ?? this.id,
     title: title ?? this.title,
@@ -1204,6 +1347,10 @@ class Item extends DataClass implements Insertable<Item> {
     merchantWarrantyEnd: merchantWarrantyEnd.present
         ? merchantWarrantyEnd.value
         : this.merchantWarrantyEnd,
+    refundCents: refundCents ?? this.refundCents,
+    refundReceived: refundReceived ?? this.refundReceived,
+    returnedAt: returnedAt.present ? returnedAt.value : this.returnedAt,
+    returnNote: returnNote.present ? returnNote.value : this.returnNote,
   );
   Item copyWithCompanion(ItemsCompanion data) {
     return Item(
@@ -1266,6 +1413,18 @@ class Item extends DataClass implements Insertable<Item> {
       merchantWarrantyEnd: data.merchantWarrantyEnd.present
           ? data.merchantWarrantyEnd.value
           : this.merchantWarrantyEnd,
+      refundCents: data.refundCents.present
+          ? data.refundCents.value
+          : this.refundCents,
+      refundReceived: data.refundReceived.present
+          ? data.refundReceived.value
+          : this.refundReceived,
+      returnedAt: data.returnedAt.present
+          ? data.returnedAt.value
+          : this.returnedAt,
+      returnNote: data.returnNote.present
+          ? data.returnNote.value
+          : this.returnNote,
     );
   }
 
@@ -1302,7 +1461,11 @@ class Item extends DataClass implements Insertable<Item> {
           ..write('warrantyEnd: $warrantyEnd, ')
           ..write('serial: $serial, ')
           ..write('merchantWarrantyStart: $merchantWarrantyStart, ')
-          ..write('merchantWarrantyEnd: $merchantWarrantyEnd')
+          ..write('merchantWarrantyEnd: $merchantWarrantyEnd, ')
+          ..write('refundCents: $refundCents, ')
+          ..write('refundReceived: $refundReceived, ')
+          ..write('returnedAt: $returnedAt, ')
+          ..write('returnNote: $returnNote')
           ..write(')'))
         .toString();
   }
@@ -1340,6 +1503,10 @@ class Item extends DataClass implements Insertable<Item> {
     serial,
     merchantWarrantyStart,
     merchantWarrantyEnd,
+    refundCents,
+    refundReceived,
+    returnedAt,
+    returnNote,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -1375,7 +1542,11 @@ class Item extends DataClass implements Insertable<Item> {
           other.warrantyEnd == this.warrantyEnd &&
           other.serial == this.serial &&
           other.merchantWarrantyStart == this.merchantWarrantyStart &&
-          other.merchantWarrantyEnd == this.merchantWarrantyEnd);
+          other.merchantWarrantyEnd == this.merchantWarrantyEnd &&
+          other.refundCents == this.refundCents &&
+          other.refundReceived == this.refundReceived &&
+          other.returnedAt == this.returnedAt &&
+          other.returnNote == this.returnNote);
 }
 
 class ItemsCompanion extends UpdateCompanion<Item> {
@@ -1410,6 +1581,10 @@ class ItemsCompanion extends UpdateCompanion<Item> {
   final Value<String?> serial;
   final Value<DateTime?> merchantWarrantyStart;
   final Value<DateTime?> merchantWarrantyEnd;
+  final Value<int> refundCents;
+  final Value<bool> refundReceived;
+  final Value<DateTime?> returnedAt;
+  final Value<String?> returnNote;
   final Value<int> rowid;
   const ItemsCompanion({
     this.id = const Value.absent(),
@@ -1443,6 +1618,10 @@ class ItemsCompanion extends UpdateCompanion<Item> {
     this.serial = const Value.absent(),
     this.merchantWarrantyStart = const Value.absent(),
     this.merchantWarrantyEnd = const Value.absent(),
+    this.refundCents = const Value.absent(),
+    this.refundReceived = const Value.absent(),
+    this.returnedAt = const Value.absent(),
+    this.returnNote = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ItemsCompanion.insert({
@@ -1477,6 +1656,10 @@ class ItemsCompanion extends UpdateCompanion<Item> {
     this.serial = const Value.absent(),
     this.merchantWarrantyStart = const Value.absent(),
     this.merchantWarrantyEnd = const Value.absent(),
+    this.refundCents = const Value.absent(),
+    this.refundReceived = const Value.absent(),
+    this.returnedAt = const Value.absent(),
+    this.returnNote = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        title = Value(title),
@@ -1516,6 +1699,10 @@ class ItemsCompanion extends UpdateCompanion<Item> {
     Expression<String>? serial,
     Expression<DateTime>? merchantWarrantyStart,
     Expression<DateTime>? merchantWarrantyEnd,
+    Expression<int>? refundCents,
+    Expression<bool>? refundReceived,
+    Expression<DateTime>? returnedAt,
+    Expression<String>? returnNote,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1552,6 +1739,10 @@ class ItemsCompanion extends UpdateCompanion<Item> {
         'merchant_warranty_start': merchantWarrantyStart,
       if (merchantWarrantyEnd != null)
         'merchant_warranty_end': merchantWarrantyEnd,
+      if (refundCents != null) 'refund_cents': refundCents,
+      if (refundReceived != null) 'refund_received': refundReceived,
+      if (returnedAt != null) 'returned_at': returnedAt,
+      if (returnNote != null) 'return_note': returnNote,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1588,6 +1779,10 @@ class ItemsCompanion extends UpdateCompanion<Item> {
     Value<String?>? serial,
     Value<DateTime?>? merchantWarrantyStart,
     Value<DateTime?>? merchantWarrantyEnd,
+    Value<int>? refundCents,
+    Value<bool>? refundReceived,
+    Value<DateTime?>? returnedAt,
+    Value<String?>? returnNote,
     Value<int>? rowid,
   }) {
     return ItemsCompanion(
@@ -1623,6 +1818,10 @@ class ItemsCompanion extends UpdateCompanion<Item> {
       merchantWarrantyStart:
           merchantWarrantyStart ?? this.merchantWarrantyStart,
       merchantWarrantyEnd: merchantWarrantyEnd ?? this.merchantWarrantyEnd,
+      refundCents: refundCents ?? this.refundCents,
+      refundReceived: refundReceived ?? this.refundReceived,
+      returnedAt: returnedAt ?? this.returnedAt,
+      returnNote: returnNote ?? this.returnNote,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1731,6 +1930,18 @@ class ItemsCompanion extends UpdateCompanion<Item> {
         merchantWarrantyEnd.value,
       );
     }
+    if (refundCents.present) {
+      map['refund_cents'] = Variable<int>(refundCents.value);
+    }
+    if (refundReceived.present) {
+      map['refund_received'] = Variable<bool>(refundReceived.value);
+    }
+    if (returnedAt.present) {
+      map['returned_at'] = Variable<DateTime>(returnedAt.value);
+    }
+    if (returnNote.present) {
+      map['return_note'] = Variable<String>(returnNote.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1771,6 +1982,10 @@ class ItemsCompanion extends UpdateCompanion<Item> {
           ..write('serial: $serial, ')
           ..write('merchantWarrantyStart: $merchantWarrantyStart, ')
           ..write('merchantWarrantyEnd: $merchantWarrantyEnd, ')
+          ..write('refundCents: $refundCents, ')
+          ..write('refundReceived: $refundReceived, ')
+          ..write('returnedAt: $returnedAt, ')
+          ..write('returnNote: $returnNote, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -1893,6 +2108,17 @@ class $ExpensesTable extends Expenses with TableInfo<$ExpensesTable, Expense> {
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _cycleIdMeta = const VerificationMeta(
+    'cycleId',
+  );
+  @override
+  late final GeneratedColumn<String> cycleId = GeneratedColumn<String>(
+    'cycle_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -1906,6 +2132,7 @@ class $ExpensesTable extends Expenses with TableInfo<$ExpensesTable, Expense> {
     updatedAt,
     deletedAt,
     deviceId,
+    cycleId,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1985,6 +2212,12 @@ class $ExpensesTable extends Expenses with TableInfo<$ExpensesTable, Expense> {
     } else if (isInserting) {
       context.missing(_deviceIdMeta);
     }
+    if (data.containsKey('cycle_id')) {
+      context.handle(
+        _cycleIdMeta,
+        cycleId.isAcceptableOrUnknown(data['cycle_id']!, _cycleIdMeta),
+      );
+    }
     return context;
   }
 
@@ -2042,6 +2275,10 @@ class $ExpensesTable extends Expenses with TableInfo<$ExpensesTable, Expense> {
         DriftSqlType.string,
         data['${effectivePrefix}device_id'],
       )!,
+      cycleId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}cycle_id'],
+      ),
     );
   }
 
@@ -2068,6 +2305,12 @@ class Expense extends DataClass implements Insertable<Expense> {
   final DateTime updatedAt;
   final DateTime? deletedAt;
   final String deviceId;
+
+  /// 所属成交轮次；null = 商品底价（买入侧费用 / 在库整备 / 迁移前历史费用）。
+  ///
+  /// 每笔费用必须能回答「这是第几轮花的钱」。为 null 不是「不知道」，
+  /// 而是一个明确归属：它计入商品底价，只在最终卖出/报废时结算。
+  final String? cycleId;
   const Expense({
     required this.id,
     required this.itemId,
@@ -2080,6 +2323,7 @@ class Expense extends DataClass implements Insertable<Expense> {
     required this.updatedAt,
     this.deletedAt,
     required this.deviceId,
+    this.cycleId,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -2105,6 +2349,9 @@ class Expense extends DataClass implements Insertable<Expense> {
       map['deleted_at'] = Variable<DateTime>(deletedAt);
     }
     map['device_id'] = Variable<String>(deviceId);
+    if (!nullToAbsent || cycleId != null) {
+      map['cycle_id'] = Variable<String>(cycleId);
+    }
     return map;
   }
 
@@ -2125,6 +2372,9 @@ class Expense extends DataClass implements Insertable<Expense> {
           ? const Value.absent()
           : Value(deletedAt),
       deviceId: Value(deviceId),
+      cycleId: cycleId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(cycleId),
     );
   }
 
@@ -2145,6 +2395,7 @@ class Expense extends DataClass implements Insertable<Expense> {
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
       deletedAt: serializer.fromJson<DateTime?>(json['deletedAt']),
       deviceId: serializer.fromJson<String>(json['deviceId']),
+      cycleId: serializer.fromJson<String?>(json['cycleId']),
     );
   }
   @override
@@ -2162,6 +2413,7 @@ class Expense extends DataClass implements Insertable<Expense> {
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
       'deletedAt': serializer.toJson<DateTime?>(deletedAt),
       'deviceId': serializer.toJson<String>(deviceId),
+      'cycleId': serializer.toJson<String?>(cycleId),
     };
   }
 
@@ -2177,6 +2429,7 @@ class Expense extends DataClass implements Insertable<Expense> {
     DateTime? updatedAt,
     Value<DateTime?> deletedAt = const Value.absent(),
     String? deviceId,
+    Value<String?> cycleId = const Value.absent(),
   }) => Expense(
     id: id ?? this.id,
     itemId: itemId ?? this.itemId,
@@ -2189,6 +2442,7 @@ class Expense extends DataClass implements Insertable<Expense> {
     updatedAt: updatedAt ?? this.updatedAt,
     deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
     deviceId: deviceId ?? this.deviceId,
+    cycleId: cycleId.present ? cycleId.value : this.cycleId,
   );
   Expense copyWithCompanion(ExpensesCompanion data) {
     return Expense(
@@ -2207,6 +2461,7 @@ class Expense extends DataClass implements Insertable<Expense> {
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
       deviceId: data.deviceId.present ? data.deviceId.value : this.deviceId,
+      cycleId: data.cycleId.present ? data.cycleId.value : this.cycleId,
     );
   }
 
@@ -2223,7 +2478,8 @@ class Expense extends DataClass implements Insertable<Expense> {
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('deletedAt: $deletedAt, ')
-          ..write('deviceId: $deviceId')
+          ..write('deviceId: $deviceId, ')
+          ..write('cycleId: $cycleId')
           ..write(')'))
         .toString();
   }
@@ -2241,6 +2497,7 @@ class Expense extends DataClass implements Insertable<Expense> {
     updatedAt,
     deletedAt,
     deviceId,
+    cycleId,
   );
   @override
   bool operator ==(Object other) =>
@@ -2256,7 +2513,8 @@ class Expense extends DataClass implements Insertable<Expense> {
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt &&
           other.deletedAt == this.deletedAt &&
-          other.deviceId == this.deviceId);
+          other.deviceId == this.deviceId &&
+          other.cycleId == this.cycleId);
 }
 
 class ExpensesCompanion extends UpdateCompanion<Expense> {
@@ -2271,6 +2529,7 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
   final Value<DateTime> updatedAt;
   final Value<DateTime?> deletedAt;
   final Value<String> deviceId;
+  final Value<String?> cycleId;
   final Value<int> rowid;
   const ExpensesCompanion({
     this.id = const Value.absent(),
@@ -2284,6 +2543,7 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
     this.updatedAt = const Value.absent(),
     this.deletedAt = const Value.absent(),
     this.deviceId = const Value.absent(),
+    this.cycleId = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ExpensesCompanion.insert({
@@ -2298,6 +2558,7 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
     required DateTime updatedAt,
     this.deletedAt = const Value.absent(),
     required String deviceId,
+    this.cycleId = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        itemId = Value(itemId),
@@ -2319,6 +2580,7 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
     Expression<DateTime>? updatedAt,
     Expression<DateTime>? deletedAt,
     Expression<String>? deviceId,
+    Expression<String>? cycleId,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -2333,6 +2595,7 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
       if (updatedAt != null) 'updated_at': updatedAt,
       if (deletedAt != null) 'deleted_at': deletedAt,
       if (deviceId != null) 'device_id': deviceId,
+      if (cycleId != null) 'cycle_id': cycleId,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -2349,6 +2612,7 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
     Value<DateTime>? updatedAt,
     Value<DateTime?>? deletedAt,
     Value<String>? deviceId,
+    Value<String?>? cycleId,
     Value<int>? rowid,
   }) {
     return ExpensesCompanion(
@@ -2363,6 +2627,7 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
       updatedAt: updatedAt ?? this.updatedAt,
       deletedAt: deletedAt ?? this.deletedAt,
       deviceId: deviceId ?? this.deviceId,
+      cycleId: cycleId ?? this.cycleId,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -2407,6 +2672,9 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
     if (deviceId.present) {
       map['device_id'] = Variable<String>(deviceId.value);
     }
+    if (cycleId.present) {
+      map['cycle_id'] = Variable<String>(cycleId.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -2427,6 +2695,7 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
           ..write('updatedAt: $updatedAt, ')
           ..write('deletedAt: $deletedAt, ')
           ..write('deviceId: $deviceId, ')
+          ..write('cycleId: $cycleId, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -5294,6 +5563,1490 @@ class OperatingCostsCompanion extends UpdateCompanion<OperatingCost> {
   }
 }
 
+class $AfterSalesTable extends AfterSales
+    with TableInfo<$AfterSalesTable, AfterSale> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $AfterSalesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _itemIdMeta = const VerificationMeta('itemId');
+  @override
+  late final GeneratedColumn<String> itemId = GeneratedColumn<String>(
+    'item_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _kindMeta = const VerificationMeta('kind');
+  @override
+  late final GeneratedColumn<String> kind = GeneratedColumn<String>(
+    'kind',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _amountCentsMeta = const VerificationMeta(
+    'amountCents',
+  );
+  @override
+  late final GeneratedColumn<int> amountCents = GeneratedColumn<int>(
+    'amount_cents',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _happenedAtMeta = const VerificationMeta(
+    'happenedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> happenedAt = GeneratedColumn<DateTime>(
+    'happened_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _noteMeta = const VerificationMeta('note');
+  @override
+  late final GeneratedColumn<String> note = GeneratedColumn<String>(
+    'note',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deletedAtMeta = const VerificationMeta(
+    'deletedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> deletedAt = GeneratedColumn<DateTime>(
+    'deleted_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _deviceIdMeta = const VerificationMeta(
+    'deviceId',
+  );
+  @override
+  late final GeneratedColumn<String> deviceId = GeneratedColumn<String>(
+    'device_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _cycleIdMeta = const VerificationMeta(
+    'cycleId',
+  );
+  @override
+  late final GeneratedColumn<String> cycleId = GeneratedColumn<String>(
+    'cycle_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    itemId,
+    kind,
+    amountCents,
+    happenedAt,
+    note,
+    createdAt,
+    updatedAt,
+    deletedAt,
+    deviceId,
+    cycleId,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'after_sales';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<AfterSale> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('item_id')) {
+      context.handle(
+        _itemIdMeta,
+        itemId.isAcceptableOrUnknown(data['item_id']!, _itemIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_itemIdMeta);
+    }
+    if (data.containsKey('kind')) {
+      context.handle(
+        _kindMeta,
+        kind.isAcceptableOrUnknown(data['kind']!, _kindMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_kindMeta);
+    }
+    if (data.containsKey('amount_cents')) {
+      context.handle(
+        _amountCentsMeta,
+        amountCents.isAcceptableOrUnknown(
+          data['amount_cents']!,
+          _amountCentsMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_amountCentsMeta);
+    }
+    if (data.containsKey('happened_at')) {
+      context.handle(
+        _happenedAtMeta,
+        happenedAt.isAcceptableOrUnknown(data['happened_at']!, _happenedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_happenedAtMeta);
+    }
+    if (data.containsKey('note')) {
+      context.handle(
+        _noteMeta,
+        note.isAcceptableOrUnknown(data['note']!, _noteMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    if (data.containsKey('deleted_at')) {
+      context.handle(
+        _deletedAtMeta,
+        deletedAt.isAcceptableOrUnknown(data['deleted_at']!, _deletedAtMeta),
+      );
+    }
+    if (data.containsKey('device_id')) {
+      context.handle(
+        _deviceIdMeta,
+        deviceId.isAcceptableOrUnknown(data['device_id']!, _deviceIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_deviceIdMeta);
+    }
+    if (data.containsKey('cycle_id')) {
+      context.handle(
+        _cycleIdMeta,
+        cycleId.isAcceptableOrUnknown(data['cycle_id']!, _cycleIdMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  AfterSale map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return AfterSale(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      itemId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}item_id'],
+      )!,
+      kind: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}kind'],
+      )!,
+      amountCents: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}amount_cents'],
+      )!,
+      happenedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}happened_at'],
+      )!,
+      note: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}note'],
+      ),
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      deletedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}deleted_at'],
+      ),
+      deviceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}device_id'],
+      )!,
+      cycleId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}cycle_id'],
+      ),
+    );
+  }
+
+  @override
+  $AfterSalesTable createAlias(String alias) {
+    return $AfterSalesTable(attachedDatabase, alias);
+  }
+}
+
+class AfterSale extends DataClass implements Insertable<AfterSale> {
+  final String id;
+  final String itemId;
+
+  /// 维修 / 赠送 / 其他，存文本快照。
+  final String kind;
+  final int amountCents;
+  final DateTime happenedAt;
+  final String? note;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  final DateTime? deletedAt;
+  final String deviceId;
+
+  /// 所属成交轮次；null = 商品底价（在库 / 在架整备）。
+  final String? cycleId;
+  const AfterSale({
+    required this.id,
+    required this.itemId,
+    required this.kind,
+    required this.amountCents,
+    required this.happenedAt,
+    this.note,
+    required this.createdAt,
+    required this.updatedAt,
+    this.deletedAt,
+    required this.deviceId,
+    this.cycleId,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['item_id'] = Variable<String>(itemId);
+    map['kind'] = Variable<String>(kind);
+    map['amount_cents'] = Variable<int>(amountCents);
+    map['happened_at'] = Variable<DateTime>(happenedAt);
+    if (!nullToAbsent || note != null) {
+      map['note'] = Variable<String>(note);
+    }
+    map['created_at'] = Variable<DateTime>(createdAt);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    if (!nullToAbsent || deletedAt != null) {
+      map['deleted_at'] = Variable<DateTime>(deletedAt);
+    }
+    map['device_id'] = Variable<String>(deviceId);
+    if (!nullToAbsent || cycleId != null) {
+      map['cycle_id'] = Variable<String>(cycleId);
+    }
+    return map;
+  }
+
+  AfterSalesCompanion toCompanion(bool nullToAbsent) {
+    return AfterSalesCompanion(
+      id: Value(id),
+      itemId: Value(itemId),
+      kind: Value(kind),
+      amountCents: Value(amountCents),
+      happenedAt: Value(happenedAt),
+      note: note == null && nullToAbsent ? const Value.absent() : Value(note),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+      deletedAt: deletedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(deletedAt),
+      deviceId: Value(deviceId),
+      cycleId: cycleId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(cycleId),
+    );
+  }
+
+  factory AfterSale.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return AfterSale(
+      id: serializer.fromJson<String>(json['id']),
+      itemId: serializer.fromJson<String>(json['itemId']),
+      kind: serializer.fromJson<String>(json['kind']),
+      amountCents: serializer.fromJson<int>(json['amountCents']),
+      happenedAt: serializer.fromJson<DateTime>(json['happenedAt']),
+      note: serializer.fromJson<String?>(json['note']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+      deletedAt: serializer.fromJson<DateTime?>(json['deletedAt']),
+      deviceId: serializer.fromJson<String>(json['deviceId']),
+      cycleId: serializer.fromJson<String?>(json['cycleId']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'itemId': serializer.toJson<String>(itemId),
+      'kind': serializer.toJson<String>(kind),
+      'amountCents': serializer.toJson<int>(amountCents),
+      'happenedAt': serializer.toJson<DateTime>(happenedAt),
+      'note': serializer.toJson<String?>(note),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+      'deletedAt': serializer.toJson<DateTime?>(deletedAt),
+      'deviceId': serializer.toJson<String>(deviceId),
+      'cycleId': serializer.toJson<String?>(cycleId),
+    };
+  }
+
+  AfterSale copyWith({
+    String? id,
+    String? itemId,
+    String? kind,
+    int? amountCents,
+    DateTime? happenedAt,
+    Value<String?> note = const Value.absent(),
+    DateTime? createdAt,
+    DateTime? updatedAt,
+    Value<DateTime?> deletedAt = const Value.absent(),
+    String? deviceId,
+    Value<String?> cycleId = const Value.absent(),
+  }) => AfterSale(
+    id: id ?? this.id,
+    itemId: itemId ?? this.itemId,
+    kind: kind ?? this.kind,
+    amountCents: amountCents ?? this.amountCents,
+    happenedAt: happenedAt ?? this.happenedAt,
+    note: note.present ? note.value : this.note,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
+    deviceId: deviceId ?? this.deviceId,
+    cycleId: cycleId.present ? cycleId.value : this.cycleId,
+  );
+  AfterSale copyWithCompanion(AfterSalesCompanion data) {
+    return AfterSale(
+      id: data.id.present ? data.id.value : this.id,
+      itemId: data.itemId.present ? data.itemId.value : this.itemId,
+      kind: data.kind.present ? data.kind.value : this.kind,
+      amountCents: data.amountCents.present
+          ? data.amountCents.value
+          : this.amountCents,
+      happenedAt: data.happenedAt.present
+          ? data.happenedAt.value
+          : this.happenedAt,
+      note: data.note.present ? data.note.value : this.note,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
+      deviceId: data.deviceId.present ? data.deviceId.value : this.deviceId,
+      cycleId: data.cycleId.present ? data.cycleId.value : this.cycleId,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AfterSale(')
+          ..write('id: $id, ')
+          ..write('itemId: $itemId, ')
+          ..write('kind: $kind, ')
+          ..write('amountCents: $amountCents, ')
+          ..write('happenedAt: $happenedAt, ')
+          ..write('note: $note, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('deletedAt: $deletedAt, ')
+          ..write('deviceId: $deviceId, ')
+          ..write('cycleId: $cycleId')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    itemId,
+    kind,
+    amountCents,
+    happenedAt,
+    note,
+    createdAt,
+    updatedAt,
+    deletedAt,
+    deviceId,
+    cycleId,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is AfterSale &&
+          other.id == this.id &&
+          other.itemId == this.itemId &&
+          other.kind == this.kind &&
+          other.amountCents == this.amountCents &&
+          other.happenedAt == this.happenedAt &&
+          other.note == this.note &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt &&
+          other.deletedAt == this.deletedAt &&
+          other.deviceId == this.deviceId &&
+          other.cycleId == this.cycleId);
+}
+
+class AfterSalesCompanion extends UpdateCompanion<AfterSale> {
+  final Value<String> id;
+  final Value<String> itemId;
+  final Value<String> kind;
+  final Value<int> amountCents;
+  final Value<DateTime> happenedAt;
+  final Value<String?> note;
+  final Value<DateTime> createdAt;
+  final Value<DateTime> updatedAt;
+  final Value<DateTime?> deletedAt;
+  final Value<String> deviceId;
+  final Value<String?> cycleId;
+  final Value<int> rowid;
+  const AfterSalesCompanion({
+    this.id = const Value.absent(),
+    this.itemId = const Value.absent(),
+    this.kind = const Value.absent(),
+    this.amountCents = const Value.absent(),
+    this.happenedAt = const Value.absent(),
+    this.note = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.deletedAt = const Value.absent(),
+    this.deviceId = const Value.absent(),
+    this.cycleId = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  AfterSalesCompanion.insert({
+    required String id,
+    required String itemId,
+    required String kind,
+    required int amountCents,
+    required DateTime happenedAt,
+    this.note = const Value.absent(),
+    required DateTime createdAt,
+    required DateTime updatedAt,
+    this.deletedAt = const Value.absent(),
+    required String deviceId,
+    this.cycleId = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       itemId = Value(itemId),
+       kind = Value(kind),
+       amountCents = Value(amountCents),
+       happenedAt = Value(happenedAt),
+       createdAt = Value(createdAt),
+       updatedAt = Value(updatedAt),
+       deviceId = Value(deviceId);
+  static Insertable<AfterSale> custom({
+    Expression<String>? id,
+    Expression<String>? itemId,
+    Expression<String>? kind,
+    Expression<int>? amountCents,
+    Expression<DateTime>? happenedAt,
+    Expression<String>? note,
+    Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
+    Expression<DateTime>? deletedAt,
+    Expression<String>? deviceId,
+    Expression<String>? cycleId,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (itemId != null) 'item_id': itemId,
+      if (kind != null) 'kind': kind,
+      if (amountCents != null) 'amount_cents': amountCents,
+      if (happenedAt != null) 'happened_at': happenedAt,
+      if (note != null) 'note': note,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (deletedAt != null) 'deleted_at': deletedAt,
+      if (deviceId != null) 'device_id': deviceId,
+      if (cycleId != null) 'cycle_id': cycleId,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  AfterSalesCompanion copyWith({
+    Value<String>? id,
+    Value<String>? itemId,
+    Value<String>? kind,
+    Value<int>? amountCents,
+    Value<DateTime>? happenedAt,
+    Value<String?>? note,
+    Value<DateTime>? createdAt,
+    Value<DateTime>? updatedAt,
+    Value<DateTime?>? deletedAt,
+    Value<String>? deviceId,
+    Value<String?>? cycleId,
+    Value<int>? rowid,
+  }) {
+    return AfterSalesCompanion(
+      id: id ?? this.id,
+      itemId: itemId ?? this.itemId,
+      kind: kind ?? this.kind,
+      amountCents: amountCents ?? this.amountCents,
+      happenedAt: happenedAt ?? this.happenedAt,
+      note: note ?? this.note,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      deletedAt: deletedAt ?? this.deletedAt,
+      deviceId: deviceId ?? this.deviceId,
+      cycleId: cycleId ?? this.cycleId,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (itemId.present) {
+      map['item_id'] = Variable<String>(itemId.value);
+    }
+    if (kind.present) {
+      map['kind'] = Variable<String>(kind.value);
+    }
+    if (amountCents.present) {
+      map['amount_cents'] = Variable<int>(amountCents.value);
+    }
+    if (happenedAt.present) {
+      map['happened_at'] = Variable<DateTime>(happenedAt.value);
+    }
+    if (note.present) {
+      map['note'] = Variable<String>(note.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (deletedAt.present) {
+      map['deleted_at'] = Variable<DateTime>(deletedAt.value);
+    }
+    if (deviceId.present) {
+      map['device_id'] = Variable<String>(deviceId.value);
+    }
+    if (cycleId.present) {
+      map['cycle_id'] = Variable<String>(cycleId.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AfterSalesCompanion(')
+          ..write('id: $id, ')
+          ..write('itemId: $itemId, ')
+          ..write('kind: $kind, ')
+          ..write('amountCents: $amountCents, ')
+          ..write('happenedAt: $happenedAt, ')
+          ..write('note: $note, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('deletedAt: $deletedAt, ')
+          ..write('deviceId: $deviceId, ')
+          ..write('cycleId: $cycleId, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $SaleCyclesTable extends SaleCycles
+    with TableInfo<$SaleCyclesTable, SaleCycle> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SaleCyclesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _itemIdMeta = const VerificationMeta('itemId');
+  @override
+  late final GeneratedColumn<String> itemId = GeneratedColumn<String>(
+    'item_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _seqMeta = const VerificationMeta('seq');
+  @override
+  late final GeneratedColumn<int> seq = GeneratedColumn<int>(
+    'seq',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  late final GeneratedColumnWithTypeConverter<CycleStatus, String> status =
+      GeneratedColumn<String>(
+        'status',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant('sold'),
+      ).withConverter<CycleStatus>($SaleCyclesTable.$converterstatus);
+  static const VerificationMeta _sellPriceCentsMeta = const VerificationMeta(
+    'sellPriceCents',
+  );
+  @override
+  late final GeneratedColumn<int> sellPriceCents = GeneratedColumn<int>(
+    'sell_price_cents',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _sellDateMeta = const VerificationMeta(
+    'sellDate',
+  );
+  @override
+  late final GeneratedColumn<DateTime> sellDate = GeneratedColumn<DateTime>(
+    'sell_date',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _refundCentsMeta = const VerificationMeta(
+    'refundCents',
+  );
+  @override
+  late final GeneratedColumn<int> refundCents = GeneratedColumn<int>(
+    'refund_cents',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _wasReceivedMeta = const VerificationMeta(
+    'wasReceived',
+  );
+  @override
+  late final GeneratedColumn<bool> wasReceived = GeneratedColumn<bool>(
+    'was_received',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("was_received" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _closedAtMeta = const VerificationMeta(
+    'closedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> closedAt = GeneratedColumn<DateTime>(
+    'closed_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _noteMeta = const VerificationMeta('note');
+  @override
+  late final GeneratedColumn<String> note = GeneratedColumn<String>(
+    'note',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deletedAtMeta = const VerificationMeta(
+    'deletedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> deletedAt = GeneratedColumn<DateTime>(
+    'deleted_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _deviceIdMeta = const VerificationMeta(
+    'deviceId',
+  );
+  @override
+  late final GeneratedColumn<String> deviceId = GeneratedColumn<String>(
+    'device_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    itemId,
+    seq,
+    status,
+    sellPriceCents,
+    sellDate,
+    refundCents,
+    wasReceived,
+    closedAt,
+    note,
+    createdAt,
+    updatedAt,
+    deletedAt,
+    deviceId,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'sale_cycles';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SaleCycle> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('item_id')) {
+      context.handle(
+        _itemIdMeta,
+        itemId.isAcceptableOrUnknown(data['item_id']!, _itemIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_itemIdMeta);
+    }
+    if (data.containsKey('seq')) {
+      context.handle(
+        _seqMeta,
+        seq.isAcceptableOrUnknown(data['seq']!, _seqMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_seqMeta);
+    }
+    if (data.containsKey('sell_price_cents')) {
+      context.handle(
+        _sellPriceCentsMeta,
+        sellPriceCents.isAcceptableOrUnknown(
+          data['sell_price_cents']!,
+          _sellPriceCentsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('sell_date')) {
+      context.handle(
+        _sellDateMeta,
+        sellDate.isAcceptableOrUnknown(data['sell_date']!, _sellDateMeta),
+      );
+    }
+    if (data.containsKey('refund_cents')) {
+      context.handle(
+        _refundCentsMeta,
+        refundCents.isAcceptableOrUnknown(
+          data['refund_cents']!,
+          _refundCentsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('was_received')) {
+      context.handle(
+        _wasReceivedMeta,
+        wasReceived.isAcceptableOrUnknown(
+          data['was_received']!,
+          _wasReceivedMeta,
+        ),
+      );
+    }
+    if (data.containsKey('closed_at')) {
+      context.handle(
+        _closedAtMeta,
+        closedAt.isAcceptableOrUnknown(data['closed_at']!, _closedAtMeta),
+      );
+    }
+    if (data.containsKey('note')) {
+      context.handle(
+        _noteMeta,
+        note.isAcceptableOrUnknown(data['note']!, _noteMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    if (data.containsKey('deleted_at')) {
+      context.handle(
+        _deletedAtMeta,
+        deletedAt.isAcceptableOrUnknown(data['deleted_at']!, _deletedAtMeta),
+      );
+    }
+    if (data.containsKey('device_id')) {
+      context.handle(
+        _deviceIdMeta,
+        deviceId.isAcceptableOrUnknown(data['device_id']!, _deviceIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_deviceIdMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  SaleCycle map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SaleCycle(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      itemId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}item_id'],
+      )!,
+      seq: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}seq'],
+      )!,
+      status: $SaleCyclesTable.$converterstatus.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}status'],
+        )!,
+      ),
+      sellPriceCents: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}sell_price_cents'],
+      ),
+      sellDate: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}sell_date'],
+      ),
+      refundCents: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}refund_cents'],
+      )!,
+      wasReceived: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}was_received'],
+      )!,
+      closedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}closed_at'],
+      ),
+      note: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}note'],
+      ),
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      deletedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}deleted_at'],
+      ),
+      deviceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}device_id'],
+      )!,
+    );
+  }
+
+  @override
+  $SaleCyclesTable createAlias(String alias) {
+    return $SaleCyclesTable(attachedDatabase, alias);
+  }
+
+  static TypeConverter<CycleStatus, String> $converterstatus =
+      const CycleStatusConverter();
+}
+
+class SaleCycle extends DataClass implements Insertable<SaleCycle> {
+  final String id;
+  final String itemId;
+
+  /// 同一件商品内的序号：第 1 次卖出为 1，退货后再卖为 2。
+  final int seq;
+  final CycleStatus status;
+
+  /// 本轮卖价 / 卖出日。退货轮也保留快照；报废轮为 null。
+  final int? sellPriceCents;
+  final DateTime? sellDate;
+
+  /// 退款（分）与退货时钱是否到过账。只有 returned 轮有意义。
+  final int refundCents;
+  final bool wasReceived;
+
+  /// 结轮日期：退货日 / 报废日 / 取消日；completed 用卖出日兜底；sold 为 null。
+  final DateTime? closedAt;
+  final String? note;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  final DateTime? deletedAt;
+  final String deviceId;
+  const SaleCycle({
+    required this.id,
+    required this.itemId,
+    required this.seq,
+    required this.status,
+    this.sellPriceCents,
+    this.sellDate,
+    required this.refundCents,
+    required this.wasReceived,
+    this.closedAt,
+    this.note,
+    required this.createdAt,
+    required this.updatedAt,
+    this.deletedAt,
+    required this.deviceId,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['item_id'] = Variable<String>(itemId);
+    map['seq'] = Variable<int>(seq);
+    {
+      map['status'] = Variable<String>(
+        $SaleCyclesTable.$converterstatus.toSql(status),
+      );
+    }
+    if (!nullToAbsent || sellPriceCents != null) {
+      map['sell_price_cents'] = Variable<int>(sellPriceCents);
+    }
+    if (!nullToAbsent || sellDate != null) {
+      map['sell_date'] = Variable<DateTime>(sellDate);
+    }
+    map['refund_cents'] = Variable<int>(refundCents);
+    map['was_received'] = Variable<bool>(wasReceived);
+    if (!nullToAbsent || closedAt != null) {
+      map['closed_at'] = Variable<DateTime>(closedAt);
+    }
+    if (!nullToAbsent || note != null) {
+      map['note'] = Variable<String>(note);
+    }
+    map['created_at'] = Variable<DateTime>(createdAt);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    if (!nullToAbsent || deletedAt != null) {
+      map['deleted_at'] = Variable<DateTime>(deletedAt);
+    }
+    map['device_id'] = Variable<String>(deviceId);
+    return map;
+  }
+
+  SaleCyclesCompanion toCompanion(bool nullToAbsent) {
+    return SaleCyclesCompanion(
+      id: Value(id),
+      itemId: Value(itemId),
+      seq: Value(seq),
+      status: Value(status),
+      sellPriceCents: sellPriceCents == null && nullToAbsent
+          ? const Value.absent()
+          : Value(sellPriceCents),
+      sellDate: sellDate == null && nullToAbsent
+          ? const Value.absent()
+          : Value(sellDate),
+      refundCents: Value(refundCents),
+      wasReceived: Value(wasReceived),
+      closedAt: closedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(closedAt),
+      note: note == null && nullToAbsent ? const Value.absent() : Value(note),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+      deletedAt: deletedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(deletedAt),
+      deviceId: Value(deviceId),
+    );
+  }
+
+  factory SaleCycle.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SaleCycle(
+      id: serializer.fromJson<String>(json['id']),
+      itemId: serializer.fromJson<String>(json['itemId']),
+      seq: serializer.fromJson<int>(json['seq']),
+      status: serializer.fromJson<CycleStatus>(json['status']),
+      sellPriceCents: serializer.fromJson<int?>(json['sellPriceCents']),
+      sellDate: serializer.fromJson<DateTime?>(json['sellDate']),
+      refundCents: serializer.fromJson<int>(json['refundCents']),
+      wasReceived: serializer.fromJson<bool>(json['wasReceived']),
+      closedAt: serializer.fromJson<DateTime?>(json['closedAt']),
+      note: serializer.fromJson<String?>(json['note']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+      deletedAt: serializer.fromJson<DateTime?>(json['deletedAt']),
+      deviceId: serializer.fromJson<String>(json['deviceId']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'itemId': serializer.toJson<String>(itemId),
+      'seq': serializer.toJson<int>(seq),
+      'status': serializer.toJson<CycleStatus>(status),
+      'sellPriceCents': serializer.toJson<int?>(sellPriceCents),
+      'sellDate': serializer.toJson<DateTime?>(sellDate),
+      'refundCents': serializer.toJson<int>(refundCents),
+      'wasReceived': serializer.toJson<bool>(wasReceived),
+      'closedAt': serializer.toJson<DateTime?>(closedAt),
+      'note': serializer.toJson<String?>(note),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+      'deletedAt': serializer.toJson<DateTime?>(deletedAt),
+      'deviceId': serializer.toJson<String>(deviceId),
+    };
+  }
+
+  SaleCycle copyWith({
+    String? id,
+    String? itemId,
+    int? seq,
+    CycleStatus? status,
+    Value<int?> sellPriceCents = const Value.absent(),
+    Value<DateTime?> sellDate = const Value.absent(),
+    int? refundCents,
+    bool? wasReceived,
+    Value<DateTime?> closedAt = const Value.absent(),
+    Value<String?> note = const Value.absent(),
+    DateTime? createdAt,
+    DateTime? updatedAt,
+    Value<DateTime?> deletedAt = const Value.absent(),
+    String? deviceId,
+  }) => SaleCycle(
+    id: id ?? this.id,
+    itemId: itemId ?? this.itemId,
+    seq: seq ?? this.seq,
+    status: status ?? this.status,
+    sellPriceCents: sellPriceCents.present
+        ? sellPriceCents.value
+        : this.sellPriceCents,
+    sellDate: sellDate.present ? sellDate.value : this.sellDate,
+    refundCents: refundCents ?? this.refundCents,
+    wasReceived: wasReceived ?? this.wasReceived,
+    closedAt: closedAt.present ? closedAt.value : this.closedAt,
+    note: note.present ? note.value : this.note,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
+    deviceId: deviceId ?? this.deviceId,
+  );
+  SaleCycle copyWithCompanion(SaleCyclesCompanion data) {
+    return SaleCycle(
+      id: data.id.present ? data.id.value : this.id,
+      itemId: data.itemId.present ? data.itemId.value : this.itemId,
+      seq: data.seq.present ? data.seq.value : this.seq,
+      status: data.status.present ? data.status.value : this.status,
+      sellPriceCents: data.sellPriceCents.present
+          ? data.sellPriceCents.value
+          : this.sellPriceCents,
+      sellDate: data.sellDate.present ? data.sellDate.value : this.sellDate,
+      refundCents: data.refundCents.present
+          ? data.refundCents.value
+          : this.refundCents,
+      wasReceived: data.wasReceived.present
+          ? data.wasReceived.value
+          : this.wasReceived,
+      closedAt: data.closedAt.present ? data.closedAt.value : this.closedAt,
+      note: data.note.present ? data.note.value : this.note,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
+      deviceId: data.deviceId.present ? data.deviceId.value : this.deviceId,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SaleCycle(')
+          ..write('id: $id, ')
+          ..write('itemId: $itemId, ')
+          ..write('seq: $seq, ')
+          ..write('status: $status, ')
+          ..write('sellPriceCents: $sellPriceCents, ')
+          ..write('sellDate: $sellDate, ')
+          ..write('refundCents: $refundCents, ')
+          ..write('wasReceived: $wasReceived, ')
+          ..write('closedAt: $closedAt, ')
+          ..write('note: $note, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('deletedAt: $deletedAt, ')
+          ..write('deviceId: $deviceId')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    itemId,
+    seq,
+    status,
+    sellPriceCents,
+    sellDate,
+    refundCents,
+    wasReceived,
+    closedAt,
+    note,
+    createdAt,
+    updatedAt,
+    deletedAt,
+    deviceId,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SaleCycle &&
+          other.id == this.id &&
+          other.itemId == this.itemId &&
+          other.seq == this.seq &&
+          other.status == this.status &&
+          other.sellPriceCents == this.sellPriceCents &&
+          other.sellDate == this.sellDate &&
+          other.refundCents == this.refundCents &&
+          other.wasReceived == this.wasReceived &&
+          other.closedAt == this.closedAt &&
+          other.note == this.note &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt &&
+          other.deletedAt == this.deletedAt &&
+          other.deviceId == this.deviceId);
+}
+
+class SaleCyclesCompanion extends UpdateCompanion<SaleCycle> {
+  final Value<String> id;
+  final Value<String> itemId;
+  final Value<int> seq;
+  final Value<CycleStatus> status;
+  final Value<int?> sellPriceCents;
+  final Value<DateTime?> sellDate;
+  final Value<int> refundCents;
+  final Value<bool> wasReceived;
+  final Value<DateTime?> closedAt;
+  final Value<String?> note;
+  final Value<DateTime> createdAt;
+  final Value<DateTime> updatedAt;
+  final Value<DateTime?> deletedAt;
+  final Value<String> deviceId;
+  final Value<int> rowid;
+  const SaleCyclesCompanion({
+    this.id = const Value.absent(),
+    this.itemId = const Value.absent(),
+    this.seq = const Value.absent(),
+    this.status = const Value.absent(),
+    this.sellPriceCents = const Value.absent(),
+    this.sellDate = const Value.absent(),
+    this.refundCents = const Value.absent(),
+    this.wasReceived = const Value.absent(),
+    this.closedAt = const Value.absent(),
+    this.note = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.deletedAt = const Value.absent(),
+    this.deviceId = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SaleCyclesCompanion.insert({
+    required String id,
+    required String itemId,
+    required int seq,
+    this.status = const Value.absent(),
+    this.sellPriceCents = const Value.absent(),
+    this.sellDate = const Value.absent(),
+    this.refundCents = const Value.absent(),
+    this.wasReceived = const Value.absent(),
+    this.closedAt = const Value.absent(),
+    this.note = const Value.absent(),
+    required DateTime createdAt,
+    required DateTime updatedAt,
+    this.deletedAt = const Value.absent(),
+    required String deviceId,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       itemId = Value(itemId),
+       seq = Value(seq),
+       createdAt = Value(createdAt),
+       updatedAt = Value(updatedAt),
+       deviceId = Value(deviceId);
+  static Insertable<SaleCycle> custom({
+    Expression<String>? id,
+    Expression<String>? itemId,
+    Expression<int>? seq,
+    Expression<String>? status,
+    Expression<int>? sellPriceCents,
+    Expression<DateTime>? sellDate,
+    Expression<int>? refundCents,
+    Expression<bool>? wasReceived,
+    Expression<DateTime>? closedAt,
+    Expression<String>? note,
+    Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
+    Expression<DateTime>? deletedAt,
+    Expression<String>? deviceId,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (itemId != null) 'item_id': itemId,
+      if (seq != null) 'seq': seq,
+      if (status != null) 'status': status,
+      if (sellPriceCents != null) 'sell_price_cents': sellPriceCents,
+      if (sellDate != null) 'sell_date': sellDate,
+      if (refundCents != null) 'refund_cents': refundCents,
+      if (wasReceived != null) 'was_received': wasReceived,
+      if (closedAt != null) 'closed_at': closedAt,
+      if (note != null) 'note': note,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (deletedAt != null) 'deleted_at': deletedAt,
+      if (deviceId != null) 'device_id': deviceId,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SaleCyclesCompanion copyWith({
+    Value<String>? id,
+    Value<String>? itemId,
+    Value<int>? seq,
+    Value<CycleStatus>? status,
+    Value<int?>? sellPriceCents,
+    Value<DateTime?>? sellDate,
+    Value<int>? refundCents,
+    Value<bool>? wasReceived,
+    Value<DateTime?>? closedAt,
+    Value<String?>? note,
+    Value<DateTime>? createdAt,
+    Value<DateTime>? updatedAt,
+    Value<DateTime?>? deletedAt,
+    Value<String>? deviceId,
+    Value<int>? rowid,
+  }) {
+    return SaleCyclesCompanion(
+      id: id ?? this.id,
+      itemId: itemId ?? this.itemId,
+      seq: seq ?? this.seq,
+      status: status ?? this.status,
+      sellPriceCents: sellPriceCents ?? this.sellPriceCents,
+      sellDate: sellDate ?? this.sellDate,
+      refundCents: refundCents ?? this.refundCents,
+      wasReceived: wasReceived ?? this.wasReceived,
+      closedAt: closedAt ?? this.closedAt,
+      note: note ?? this.note,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      deletedAt: deletedAt ?? this.deletedAt,
+      deviceId: deviceId ?? this.deviceId,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (itemId.present) {
+      map['item_id'] = Variable<String>(itemId.value);
+    }
+    if (seq.present) {
+      map['seq'] = Variable<int>(seq.value);
+    }
+    if (status.present) {
+      map['status'] = Variable<String>(
+        $SaleCyclesTable.$converterstatus.toSql(status.value),
+      );
+    }
+    if (sellPriceCents.present) {
+      map['sell_price_cents'] = Variable<int>(sellPriceCents.value);
+    }
+    if (sellDate.present) {
+      map['sell_date'] = Variable<DateTime>(sellDate.value);
+    }
+    if (refundCents.present) {
+      map['refund_cents'] = Variable<int>(refundCents.value);
+    }
+    if (wasReceived.present) {
+      map['was_received'] = Variable<bool>(wasReceived.value);
+    }
+    if (closedAt.present) {
+      map['closed_at'] = Variable<DateTime>(closedAt.value);
+    }
+    if (note.present) {
+      map['note'] = Variable<String>(note.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (deletedAt.present) {
+      map['deleted_at'] = Variable<DateTime>(deletedAt.value);
+    }
+    if (deviceId.present) {
+      map['device_id'] = Variable<String>(deviceId.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SaleCyclesCompanion(')
+          ..write('id: $id, ')
+          ..write('itemId: $itemId, ')
+          ..write('seq: $seq, ')
+          ..write('status: $status, ')
+          ..write('sellPriceCents: $sellPriceCents, ')
+          ..write('sellDate: $sellDate, ')
+          ..write('refundCents: $refundCents, ')
+          ..write('wasReceived: $wasReceived, ')
+          ..write('closedAt: $closedAt, ')
+          ..write('note: $note, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('deletedAt: $deletedAt, ')
+          ..write('deviceId: $deviceId, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -5304,6 +7057,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $LocalDevicesTable localDevices = $LocalDevicesTable(this);
   late final $DictEntriesTable dictEntries = $DictEntriesTable(this);
   late final $OperatingCostsTable operatingCosts = $OperatingCostsTable(this);
+  late final $AfterSalesTable afterSales = $AfterSalesTable(this);
+  late final $SaleCyclesTable saleCycles = $SaleCyclesTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -5316,6 +7071,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     localDevices,
     dictEntries,
     operatingCosts,
+    afterSales,
+    saleCycles,
   ];
 }
 
@@ -5352,6 +7109,10 @@ typedef $$ItemsTableCreateCompanionBuilder =
       Value<String?> serial,
       Value<DateTime?> merchantWarrantyStart,
       Value<DateTime?> merchantWarrantyEnd,
+      Value<int> refundCents,
+      Value<bool> refundReceived,
+      Value<DateTime?> returnedAt,
+      Value<String?> returnNote,
       Value<int> rowid,
     });
 typedef $$ItemsTableUpdateCompanionBuilder =
@@ -5387,6 +7148,10 @@ typedef $$ItemsTableUpdateCompanionBuilder =
       Value<String?> serial,
       Value<DateTime?> merchantWarrantyStart,
       Value<DateTime?> merchantWarrantyEnd,
+      Value<int> refundCents,
+      Value<bool> refundReceived,
+      Value<DateTime?> returnedAt,
+      Value<String?> returnNote,
       Value<int> rowid,
     });
 
@@ -5554,6 +7319,26 @@ class $$ItemsTableFilterComposer extends Composer<_$AppDatabase, $ItemsTable> {
     column: $table.merchantWarrantyEnd,
     builder: (column) => ColumnFilters(column),
   );
+
+  ColumnFilters<int> get refundCents => $composableBuilder(
+    column: $table.refundCents,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get refundReceived => $composableBuilder(
+    column: $table.refundReceived,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get returnedAt => $composableBuilder(
+    column: $table.returnedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get returnNote => $composableBuilder(
+    column: $table.returnNote,
+    builder: (column) => ColumnFilters(column),
+  );
 }
 
 class $$ItemsTableOrderingComposer
@@ -5719,6 +7504,26 @@ class $$ItemsTableOrderingComposer
     column: $table.merchantWarrantyEnd,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<int> get refundCents => $composableBuilder(
+    column: $table.refundCents,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get refundReceived => $composableBuilder(
+    column: $table.refundReceived,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get returnedAt => $composableBuilder(
+    column: $table.returnedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get returnNote => $composableBuilder(
+    column: $table.returnNote,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$ItemsTableAnnotationComposer
@@ -5851,6 +7656,26 @@ class $$ItemsTableAnnotationComposer
     column: $table.merchantWarrantyEnd,
     builder: (column) => column,
   );
+
+  GeneratedColumn<int> get refundCents => $composableBuilder(
+    column: $table.refundCents,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get refundReceived => $composableBuilder(
+    column: $table.refundReceived,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get returnedAt => $composableBuilder(
+    column: $table.returnedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get returnNote => $composableBuilder(
+    column: $table.returnNote,
+    builder: (column) => column,
+  );
 }
 
 class $$ItemsTableTableManager
@@ -5912,6 +7737,10 @@ class $$ItemsTableTableManager
                 Value<String?> serial = const Value.absent(),
                 Value<DateTime?> merchantWarrantyStart = const Value.absent(),
                 Value<DateTime?> merchantWarrantyEnd = const Value.absent(),
+                Value<int> refundCents = const Value.absent(),
+                Value<bool> refundReceived = const Value.absent(),
+                Value<DateTime?> returnedAt = const Value.absent(),
+                Value<String?> returnNote = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ItemsCompanion(
                 id: id,
@@ -5945,6 +7774,10 @@ class $$ItemsTableTableManager
                 serial: serial,
                 merchantWarrantyStart: merchantWarrantyStart,
                 merchantWarrantyEnd: merchantWarrantyEnd,
+                refundCents: refundCents,
+                refundReceived: refundReceived,
+                returnedAt: returnedAt,
+                returnNote: returnNote,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -5980,6 +7813,10 @@ class $$ItemsTableTableManager
                 Value<String?> serial = const Value.absent(),
                 Value<DateTime?> merchantWarrantyStart = const Value.absent(),
                 Value<DateTime?> merchantWarrantyEnd = const Value.absent(),
+                Value<int> refundCents = const Value.absent(),
+                Value<bool> refundReceived = const Value.absent(),
+                Value<DateTime?> returnedAt = const Value.absent(),
+                Value<String?> returnNote = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ItemsCompanion.insert(
                 id: id,
@@ -6013,6 +7850,10 @@ class $$ItemsTableTableManager
                 serial: serial,
                 merchantWarrantyStart: merchantWarrantyStart,
                 merchantWarrantyEnd: merchantWarrantyEnd,
+                refundCents: refundCents,
+                refundReceived: refundReceived,
+                returnedAt: returnedAt,
+                returnNote: returnNote,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -6050,6 +7891,7 @@ typedef $$ExpensesTableCreateCompanionBuilder =
       required DateTime updatedAt,
       Value<DateTime?> deletedAt,
       required String deviceId,
+      Value<String?> cycleId,
       Value<int> rowid,
     });
 typedef $$ExpensesTableUpdateCompanionBuilder =
@@ -6065,6 +7907,7 @@ typedef $$ExpensesTableUpdateCompanionBuilder =
       Value<DateTime> updatedAt,
       Value<DateTime?> deletedAt,
       Value<String> deviceId,
+      Value<String?> cycleId,
       Value<int> rowid,
     });
 
@@ -6133,6 +7976,11 @@ class $$ExpensesTableFilterComposer
     column: $table.deviceId,
     builder: (column) => ColumnFilters(column),
   );
+
+  ColumnFilters<String> get cycleId => $composableBuilder(
+    column: $table.cycleId,
+    builder: (column) => ColumnFilters(column),
+  );
 }
 
 class $$ExpensesTableOrderingComposer
@@ -6198,6 +8046,11 @@ class $$ExpensesTableOrderingComposer
     column: $table.deviceId,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get cycleId => $composableBuilder(
+    column: $table.cycleId,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$ExpensesTableAnnotationComposer
@@ -6245,6 +8098,9 @@ class $$ExpensesTableAnnotationComposer
 
   GeneratedColumn<String> get deviceId =>
       $composableBuilder(column: $table.deviceId, builder: (column) => column);
+
+  GeneratedColumn<String> get cycleId =>
+      $composableBuilder(column: $table.cycleId, builder: (column) => column);
 }
 
 class $$ExpensesTableTableManager
@@ -6286,6 +8142,7 @@ class $$ExpensesTableTableManager
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<DateTime?> deletedAt = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
+                Value<String?> cycleId = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ExpensesCompanion(
                 id: id,
@@ -6299,6 +8156,7 @@ class $$ExpensesTableTableManager
                 updatedAt: updatedAt,
                 deletedAt: deletedAt,
                 deviceId: deviceId,
+                cycleId: cycleId,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -6314,6 +8172,7 @@ class $$ExpensesTableTableManager
                 required DateTime updatedAt,
                 Value<DateTime?> deletedAt = const Value.absent(),
                 required String deviceId,
+                Value<String?> cycleId = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ExpensesCompanion.insert(
                 id: id,
@@ -6327,6 +8186,7 @@ class $$ExpensesTableTableManager
                 updatedAt: updatedAt,
                 deletedAt: deletedAt,
                 deviceId: deviceId,
+                cycleId: cycleId,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -7755,6 +9615,696 @@ typedef $$OperatingCostsTableProcessedTableManager =
       OperatingCost,
       PrefetchHooks Function()
     >;
+typedef $$AfterSalesTableCreateCompanionBuilder =
+    AfterSalesCompanion Function({
+      required String id,
+      required String itemId,
+      required String kind,
+      required int amountCents,
+      required DateTime happenedAt,
+      Value<String?> note,
+      required DateTime createdAt,
+      required DateTime updatedAt,
+      Value<DateTime?> deletedAt,
+      required String deviceId,
+      Value<String?> cycleId,
+      Value<int> rowid,
+    });
+typedef $$AfterSalesTableUpdateCompanionBuilder =
+    AfterSalesCompanion Function({
+      Value<String> id,
+      Value<String> itemId,
+      Value<String> kind,
+      Value<int> amountCents,
+      Value<DateTime> happenedAt,
+      Value<String?> note,
+      Value<DateTime> createdAt,
+      Value<DateTime> updatedAt,
+      Value<DateTime?> deletedAt,
+      Value<String> deviceId,
+      Value<String?> cycleId,
+      Value<int> rowid,
+    });
+
+class $$AfterSalesTableFilterComposer
+    extends Composer<_$AppDatabase, $AfterSalesTable> {
+  $$AfterSalesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get itemId => $composableBuilder(
+    column: $table.itemId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get amountCents => $composableBuilder(
+    column: $table.amountCents,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get happenedAt => $composableBuilder(
+    column: $table.happenedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get note => $composableBuilder(
+    column: $table.note,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get deviceId => $composableBuilder(
+    column: $table.deviceId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get cycleId => $composableBuilder(
+    column: $table.cycleId,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$AfterSalesTableOrderingComposer
+    extends Composer<_$AppDatabase, $AfterSalesTable> {
+  $$AfterSalesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get itemId => $composableBuilder(
+    column: $table.itemId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get amountCents => $composableBuilder(
+    column: $table.amountCents,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get happenedAt => $composableBuilder(
+    column: $table.happenedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get note => $composableBuilder(
+    column: $table.note,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get deviceId => $composableBuilder(
+    column: $table.deviceId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get cycleId => $composableBuilder(
+    column: $table.cycleId,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$AfterSalesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $AfterSalesTable> {
+  $$AfterSalesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get itemId =>
+      $composableBuilder(column: $table.itemId, builder: (column) => column);
+
+  GeneratedColumn<String> get kind =>
+      $composableBuilder(column: $table.kind, builder: (column) => column);
+
+  GeneratedColumn<int> get amountCents => $composableBuilder(
+    column: $table.amountCents,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get happenedAt => $composableBuilder(
+    column: $table.happenedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get note =>
+      $composableBuilder(column: $table.note, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get deletedAt =>
+      $composableBuilder(column: $table.deletedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get deviceId =>
+      $composableBuilder(column: $table.deviceId, builder: (column) => column);
+
+  GeneratedColumn<String> get cycleId =>
+      $composableBuilder(column: $table.cycleId, builder: (column) => column);
+}
+
+class $$AfterSalesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $AfterSalesTable,
+          AfterSale,
+          $$AfterSalesTableFilterComposer,
+          $$AfterSalesTableOrderingComposer,
+          $$AfterSalesTableAnnotationComposer,
+          $$AfterSalesTableCreateCompanionBuilder,
+          $$AfterSalesTableUpdateCompanionBuilder,
+          (
+            AfterSale,
+            BaseReferences<_$AppDatabase, $AfterSalesTable, AfterSale>,
+          ),
+          AfterSale,
+          PrefetchHooks Function()
+        > {
+  $$AfterSalesTableTableManager(_$AppDatabase db, $AfterSalesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$AfterSalesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$AfterSalesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$AfterSalesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> itemId = const Value.absent(),
+                Value<String> kind = const Value.absent(),
+                Value<int> amountCents = const Value.absent(),
+                Value<DateTime> happenedAt = const Value.absent(),
+                Value<String?> note = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<DateTime?> deletedAt = const Value.absent(),
+                Value<String> deviceId = const Value.absent(),
+                Value<String?> cycleId = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => AfterSalesCompanion(
+                id: id,
+                itemId: itemId,
+                kind: kind,
+                amountCents: amountCents,
+                happenedAt: happenedAt,
+                note: note,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                deletedAt: deletedAt,
+                deviceId: deviceId,
+                cycleId: cycleId,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String itemId,
+                required String kind,
+                required int amountCents,
+                required DateTime happenedAt,
+                Value<String?> note = const Value.absent(),
+                required DateTime createdAt,
+                required DateTime updatedAt,
+                Value<DateTime?> deletedAt = const Value.absent(),
+                required String deviceId,
+                Value<String?> cycleId = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => AfterSalesCompanion.insert(
+                id: id,
+                itemId: itemId,
+                kind: kind,
+                amountCents: amountCents,
+                happenedAt: happenedAt,
+                note: note,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                deletedAt: deletedAt,
+                deviceId: deviceId,
+                cycleId: cycleId,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$AfterSalesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $AfterSalesTable,
+      AfterSale,
+      $$AfterSalesTableFilterComposer,
+      $$AfterSalesTableOrderingComposer,
+      $$AfterSalesTableAnnotationComposer,
+      $$AfterSalesTableCreateCompanionBuilder,
+      $$AfterSalesTableUpdateCompanionBuilder,
+      (AfterSale, BaseReferences<_$AppDatabase, $AfterSalesTable, AfterSale>),
+      AfterSale,
+      PrefetchHooks Function()
+    >;
+typedef $$SaleCyclesTableCreateCompanionBuilder =
+    SaleCyclesCompanion Function({
+      required String id,
+      required String itemId,
+      required int seq,
+      Value<CycleStatus> status,
+      Value<int?> sellPriceCents,
+      Value<DateTime?> sellDate,
+      Value<int> refundCents,
+      Value<bool> wasReceived,
+      Value<DateTime?> closedAt,
+      Value<String?> note,
+      required DateTime createdAt,
+      required DateTime updatedAt,
+      Value<DateTime?> deletedAt,
+      required String deviceId,
+      Value<int> rowid,
+    });
+typedef $$SaleCyclesTableUpdateCompanionBuilder =
+    SaleCyclesCompanion Function({
+      Value<String> id,
+      Value<String> itemId,
+      Value<int> seq,
+      Value<CycleStatus> status,
+      Value<int?> sellPriceCents,
+      Value<DateTime?> sellDate,
+      Value<int> refundCents,
+      Value<bool> wasReceived,
+      Value<DateTime?> closedAt,
+      Value<String?> note,
+      Value<DateTime> createdAt,
+      Value<DateTime> updatedAt,
+      Value<DateTime?> deletedAt,
+      Value<String> deviceId,
+      Value<int> rowid,
+    });
+
+class $$SaleCyclesTableFilterComposer
+    extends Composer<_$AppDatabase, $SaleCyclesTable> {
+  $$SaleCyclesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get itemId => $composableBuilder(
+    column: $table.itemId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get seq => $composableBuilder(
+    column: $table.seq,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<CycleStatus, CycleStatus, String> get status =>
+      $composableBuilder(
+        column: $table.status,
+        builder: (column) => ColumnWithTypeConverterFilters(column),
+      );
+
+  ColumnFilters<int> get sellPriceCents => $composableBuilder(
+    column: $table.sellPriceCents,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get sellDate => $composableBuilder(
+    column: $table.sellDate,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get refundCents => $composableBuilder(
+    column: $table.refundCents,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get wasReceived => $composableBuilder(
+    column: $table.wasReceived,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get closedAt => $composableBuilder(
+    column: $table.closedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get note => $composableBuilder(
+    column: $table.note,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get deviceId => $composableBuilder(
+    column: $table.deviceId,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$SaleCyclesTableOrderingComposer
+    extends Composer<_$AppDatabase, $SaleCyclesTable> {
+  $$SaleCyclesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get itemId => $composableBuilder(
+    column: $table.itemId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get seq => $composableBuilder(
+    column: $table.seq,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get sellPriceCents => $composableBuilder(
+    column: $table.sellPriceCents,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get sellDate => $composableBuilder(
+    column: $table.sellDate,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get refundCents => $composableBuilder(
+    column: $table.refundCents,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get wasReceived => $composableBuilder(
+    column: $table.wasReceived,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get closedAt => $composableBuilder(
+    column: $table.closedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get note => $composableBuilder(
+    column: $table.note,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get deviceId => $composableBuilder(
+    column: $table.deviceId,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$SaleCyclesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SaleCyclesTable> {
+  $$SaleCyclesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get itemId =>
+      $composableBuilder(column: $table.itemId, builder: (column) => column);
+
+  GeneratedColumn<int> get seq =>
+      $composableBuilder(column: $table.seq, builder: (column) => column);
+
+  GeneratedColumnWithTypeConverter<CycleStatus, String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => column);
+
+  GeneratedColumn<int> get sellPriceCents => $composableBuilder(
+    column: $table.sellPriceCents,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get sellDate =>
+      $composableBuilder(column: $table.sellDate, builder: (column) => column);
+
+  GeneratedColumn<int> get refundCents => $composableBuilder(
+    column: $table.refundCents,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get wasReceived => $composableBuilder(
+    column: $table.wasReceived,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get closedAt =>
+      $composableBuilder(column: $table.closedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get note =>
+      $composableBuilder(column: $table.note, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get deletedAt =>
+      $composableBuilder(column: $table.deletedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get deviceId =>
+      $composableBuilder(column: $table.deviceId, builder: (column) => column);
+}
+
+class $$SaleCyclesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SaleCyclesTable,
+          SaleCycle,
+          $$SaleCyclesTableFilterComposer,
+          $$SaleCyclesTableOrderingComposer,
+          $$SaleCyclesTableAnnotationComposer,
+          $$SaleCyclesTableCreateCompanionBuilder,
+          $$SaleCyclesTableUpdateCompanionBuilder,
+          (
+            SaleCycle,
+            BaseReferences<_$AppDatabase, $SaleCyclesTable, SaleCycle>,
+          ),
+          SaleCycle,
+          PrefetchHooks Function()
+        > {
+  $$SaleCyclesTableTableManager(_$AppDatabase db, $SaleCyclesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SaleCyclesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$SaleCyclesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$SaleCyclesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> itemId = const Value.absent(),
+                Value<int> seq = const Value.absent(),
+                Value<CycleStatus> status = const Value.absent(),
+                Value<int?> sellPriceCents = const Value.absent(),
+                Value<DateTime?> sellDate = const Value.absent(),
+                Value<int> refundCents = const Value.absent(),
+                Value<bool> wasReceived = const Value.absent(),
+                Value<DateTime?> closedAt = const Value.absent(),
+                Value<String?> note = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<DateTime?> deletedAt = const Value.absent(),
+                Value<String> deviceId = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SaleCyclesCompanion(
+                id: id,
+                itemId: itemId,
+                seq: seq,
+                status: status,
+                sellPriceCents: sellPriceCents,
+                sellDate: sellDate,
+                refundCents: refundCents,
+                wasReceived: wasReceived,
+                closedAt: closedAt,
+                note: note,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                deletedAt: deletedAt,
+                deviceId: deviceId,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String itemId,
+                required int seq,
+                Value<CycleStatus> status = const Value.absent(),
+                Value<int?> sellPriceCents = const Value.absent(),
+                Value<DateTime?> sellDate = const Value.absent(),
+                Value<int> refundCents = const Value.absent(),
+                Value<bool> wasReceived = const Value.absent(),
+                Value<DateTime?> closedAt = const Value.absent(),
+                Value<String?> note = const Value.absent(),
+                required DateTime createdAt,
+                required DateTime updatedAt,
+                Value<DateTime?> deletedAt = const Value.absent(),
+                required String deviceId,
+                Value<int> rowid = const Value.absent(),
+              }) => SaleCyclesCompanion.insert(
+                id: id,
+                itemId: itemId,
+                seq: seq,
+                status: status,
+                sellPriceCents: sellPriceCents,
+                sellDate: sellDate,
+                refundCents: refundCents,
+                wasReceived: wasReceived,
+                closedAt: closedAt,
+                note: note,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                deletedAt: deletedAt,
+                deviceId: deviceId,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$SaleCyclesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SaleCyclesTable,
+      SaleCycle,
+      $$SaleCyclesTableFilterComposer,
+      $$SaleCyclesTableOrderingComposer,
+      $$SaleCyclesTableAnnotationComposer,
+      $$SaleCyclesTableCreateCompanionBuilder,
+      $$SaleCyclesTableUpdateCompanionBuilder,
+      (SaleCycle, BaseReferences<_$AppDatabase, $SaleCyclesTable, SaleCycle>),
+      SaleCycle,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -7773,4 +10323,8 @@ class $AppDatabaseManager {
       $$DictEntriesTableTableManager(_db, _db.dictEntries);
   $$OperatingCostsTableTableManager get operatingCosts =>
       $$OperatingCostsTableTableManager(_db, _db.operatingCosts);
+  $$AfterSalesTableTableManager get afterSales =>
+      $$AfterSalesTableTableManager(_db, _db.afterSales);
+  $$SaleCyclesTableTableManager get saleCycles =>
+      $$SaleCyclesTableTableManager(_db, _db.saleCycles);
 }

@@ -22,6 +22,8 @@ part 'app_database.g.dart';
     LocalDevices,
     DictEntries,
     OperatingCosts,
+    AfterSales,
+    SaleCycles,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -43,8 +45,15 @@ class AppDatabase extends _$AppDatabase {
   /// - v7 `items` 增加 `serial`（序列号文本）与 `merchant_warranty_start` /
   ///   `merchant_warranty_end`（**商家保修**起止）。v6 那三列的语义是
   ///   **厂家保修**，两套信息互不覆盖
+  /// - v8 新增 `returns`（退货退款留痕）与 `after_sales`（售后成本）两张表；
+  ///   只加表、不改已有列。迁移前会把库备份成 `.bak-v7-<时间戳>`
+  /// - v9 新增 `sale_cycles`（成交轮次）；`expenses` / `after_sales` 增加
+  ///   `cycle_id`；`returns` 迁入轮次后删除。迁移前备份 `.bak-v8-<时间戳>`
+  /// - v10 商品级退货退款：`items` 增加 `refund_cents` / `refund_received` /
+  ///   `returned_at` / `return_note`；退款从最新 `returned` 轮搬回商品。
+  ///   `sale_cycles` 保留但不再读写。迁移前备份 `.bak-v9-<时间戳>`
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 10;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -116,6 +125,17 @@ class AppDatabase extends _$AppDatabase {
             await _addColumnIfMissing(m, items, items.warrantyStart);
             await _addColumnIfMissing(m, items, items.warrantyEnd);
           }
+          if (from < 8) {
+            // v8 的 returns 不再建：v7 库里没有退货数据，v9 直接建轮次表。
+            // after_sales 仍然要建，它是 v8 引入、v9 保留的表。
+            await m.createTable(afterSales);
+            await customStatement(
+              'CREATE INDEX IF NOT EXISTS idx_after_sales_item_id ON after_sales(item_id)',
+            );
+            await customStatement(
+              'CREATE INDEX IF NOT EXISTS idx_after_sales_updated_at ON after_sales(updated_at)',
+            );
+          }
           if (from < 7) {
             // 序列号 + 商家保修。三列全 nullable，旧行升级后是 NULL = 没填；
             // 升级前已经卖出去的机器没人记过商家保修，不做任何猜测性回填
@@ -124,6 +144,40 @@ class AppDatabase extends _$AppDatabase {
             await _addColumnIfMissing(m, items, items.serial);
             await _addColumnIfMissing(m, items, items.merchantWarrantyStart);
             await _addColumnIfMissing(m, items, items.merchantWarrantyEnd);
+          }
+          if (from < 9) {
+            // 轮次表 + 费用/售后的轮次归属。先建表/加列，再搬旧退货，
+            // 最后才能删 returns —— 中途失败时 user_version 不会推进，
+            // 重跑时 INSERT OR IGNORE + 判存保证幂等。
+            await m.createTable(saleCycles);
+            await _addColumnIfMissing(m, expenses, expenses.cycleId);
+            await _addColumnIfMissing(m, afterSales, afterSales.cycleId);
+            await _migrateReturnsToCycles();
+            await customStatement(
+              'CREATE INDEX IF NOT EXISTS idx_cycles_item_seq '
+              'ON sale_cycles(item_id, seq)',
+            );
+            await customStatement(
+              'CREATE INDEX IF NOT EXISTS idx_cycles_status '
+              'ON sale_cycles(status)',
+            );
+            await customStatement(
+              'CREATE INDEX IF NOT EXISTS idx_cycles_closed_at '
+              'ON sale_cycles(closed_at)',
+            );
+            await customStatement(
+              'CREATE INDEX IF NOT EXISTS idx_cycles_updated_at '
+              'ON sale_cycles(updated_at)',
+            );
+          }
+          if (from < 10) {
+            // 商品级退货退款：退款从最新 returned 轮搬回 items。
+            // sale_cycles 保留但不再读写（轮次模型退役）。
+            await _addColumnIfMissing(m, items, items.refundCents);
+            await _addColumnIfMissing(m, items, items.refundReceived);
+            await _addColumnIfMissing(m, items, items.returnedAt);
+            await _addColumnIfMissing(m, items, items.returnNote);
+            await _migrateLatestReturnToItem();
           }
         },
         beforeOpen: (details) async {
@@ -142,6 +196,12 @@ class AppDatabase extends _$AppDatabase {
     TableInfo table,
     GeneratedColumn column,
   ) async {
+    final existsTable = await customSelect(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name = ?",
+      variables: [Variable(table.actualTableName)],
+    ).get();
+    if (existsTable.isEmpty) return;
+
     final info = await customSelect(
       'PRAGMA table_info(${table.actualTableName})',
     ).get();
@@ -149,6 +209,169 @@ class AppDatabase extends _$AppDatabase {
     if (!exists) {
       await m.addColumn(table, column);
     }
+  }
+
+  /// v9 的最新 `returned` 轮 → v10 的商品级退款字段。
+  ///
+  /// 只搬「当前是已退货」的商品；历史轮的退款用户已明确不再单独保留。
+  Future<void> _migrateLatestReturnToItem() async {
+    final hasCycles = await customSelect(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='sale_cycles'",
+    ).get();
+    if (hasCycles.isEmpty) return;
+    await customStatement('''
+      UPDATE items SET
+        refund_cents = COALESCE((SELECT c.refund_cents FROM sale_cycles c
+          WHERE c.item_id = items.id AND c.status = 'returned'
+            AND c.deleted_at IS NULL ORDER BY c.seq DESC LIMIT 1),
+          refund_cents),
+        refund_received = COALESCE((SELECT c.was_received FROM sale_cycles c
+          WHERE c.item_id = items.id AND c.status = 'returned'
+            AND c.deleted_at IS NULL ORDER BY c.seq DESC LIMIT 1),
+          refund_received),
+        returned_at = COALESCE((SELECT c.closed_at FROM sale_cycles c
+          WHERE c.item_id = items.id AND c.status = 'returned'
+            AND c.deleted_at IS NULL ORDER BY c.seq DESC LIMIT 1),
+          returned_at),
+        return_note = COALESCE((SELECT c.note FROM sale_cycles c
+          WHERE c.item_id = items.id AND c.status = 'returned'
+            AND c.deleted_at IS NULL ORDER BY c.seq DESC LIMIT 1),
+          return_note)
+      WHERE status = 'returned'
+    ''');
+  }
+
+  /// v8 的 `returns` 搬进 v9 的 `sale_cycles`，并给现存 sold/completed
+  /// 商品补一条当前轮。
+  ///
+  /// 幂等：mid-迁移 中断后 user_version 不推进，重跑会再执行一次。
+  /// 旧退货用原 id（INSERT OR IGNORE），当前轮用 `mig|cycle|<item>|<seq>`，
+  /// 并用「同状态是否已有」判断，避免退过货又卖出的商品漏补。
+  Future<void> _migrateReturnsToCycles() async {
+    final hasReturns = await customSelect(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='returns'",
+    ).get();
+
+    if (hasReturns.isNotEmpty) {
+      final rows = await customSelect(
+        'SELECT * FROM returns ORDER BY item_id, returned_at, id',
+      ).get();
+      final seqByItem = <String, int>{};
+      for (final row in rows) {
+        final d = row.data;
+        final itemId = d['item_id'] as String;
+        final seq = (seqByItem[itemId] ?? 0) + 1;
+        seqByItem[itemId] = seq;
+
+        final refund = (d['refund_cents'] as int?) ?? 0;
+        // 有退款就说明钱到过账。旧界面允许「未到账 + 退款 > 0」这种矛盾
+        // 组合，迁移时按事实修正为已到账，而不是把退款金额静默丢掉。
+        final received = (d['was_received'] as int? ?? 0) == 1 || refund > 0;
+        await customStatement(
+          'INSERT OR IGNORE INTO sale_cycles '
+          '(id, item_id, seq, status, sell_price_cents, sell_date, '
+          ' refund_cents, was_received, closed_at, note, created_at, '
+          ' updated_at, deleted_at, device_id) '
+          'VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)',
+          [
+            d['id'],
+            itemId,
+            seq,
+            'returned',
+            d['sell_price_cents'],
+            refund,
+            received ? 1 : 0,
+            d['returned_at'],
+            d['note'],
+            d['created_at'],
+            d['updated_at'],
+            d['deleted_at'],
+            d['device_id'],
+          ],
+        );
+      }
+    }
+
+    final items = await customSelect(
+      "SELECT * FROM items WHERE status IN ('sold', 'completed')",
+    ).get();
+    for (final row in items) {
+      final d = row.data;
+      final itemId = d['id'] as String;
+      final status = d['status'] as String;
+      final exists = await customSelect(
+        'SELECT 1 FROM sale_cycles WHERE item_id = ? AND status = ?',
+        variables: [Variable(itemId), Variable(status)],
+      ).get();
+      if (exists.isNotEmpty) continue;
+
+      final countRow = await customSelect(
+        'SELECT COUNT(*) AS c FROM sale_cycles WHERE item_id = ?',
+        variables: [Variable(itemId)],
+      ).getSingle();
+      final seq = ((countRow.data['c'] as int?) ?? 0) + 1;
+      await customStatement(
+        'INSERT OR IGNORE INTO sale_cycles '
+        '(id, item_id, seq, status, sell_price_cents, sell_date, '
+        ' refund_cents, was_received, closed_at, note, created_at, '
+        ' updated_at, deleted_at, device_id) '
+        'VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, NULL, ?, ?, ?, ?)',
+        [
+          'mig|cycle|$itemId|$seq',
+          itemId,
+          seq,
+          status,
+          d['sell_price_cents'],
+          d['sell_date'],
+          status == 'completed' ? d['sell_date'] : null,
+          d['created_at'],
+          d['updated_at'],
+          d['deleted_at'],
+          d['device_id'],
+        ],
+      );
+    }
+
+    // 报废商品也要补一条 scrapped 轮：否则看板只能拿 updated_at 猜报废日，
+    // 用户改个备注就会把亏损挪到别的月份。
+    final scrapped = await customSelect(
+      "SELECT * FROM items WHERE status = 'scrapped'",
+    ).get();
+    for (final row in scrapped) {
+      final d = row.data;
+      final itemId = d['id'] as String;
+      final exists = await customSelect(
+        'SELECT 1 FROM sale_cycles WHERE item_id = ? AND status = ?',
+        variables: [Variable(itemId), Variable('scrapped')],
+      ).get();
+      if (exists.isNotEmpty) continue;
+
+      final countRow = await customSelect(
+        'SELECT COUNT(*) AS c FROM sale_cycles WHERE item_id = ?',
+        variables: [Variable(itemId)],
+      ).getSingle();
+      final seq = ((countRow.data['c'] as int?) ?? 0) + 1;
+      await customStatement(
+        'INSERT OR IGNORE INTO sale_cycles '
+        '(id, item_id, seq, status, sell_price_cents, sell_date, '
+        ' refund_cents, was_received, closed_at, note, created_at, '
+        ' updated_at, deleted_at, device_id) '
+        'VALUES (?, ?, ?, ?, NULL, NULL, 0, 0, ?, NULL, ?, ?, ?, ?)',
+        [
+          'mig|cycle|$itemId|$seq',
+          itemId,
+          seq,
+          'scrapped',
+          d['updated_at'],
+          d['created_at'],
+          d['updated_at'],
+          d['deleted_at'],
+          d['device_id'],
+        ],
+      );
+    }
+
+    await customStatement('DROP TABLE IF EXISTS returns');
   }
 
   Future<void> _createIndexes() async {
@@ -186,6 +409,29 @@ class AppDatabase extends _$AppDatabase {
     );
     await customStatement(
       'CREATE INDEX IF NOT EXISTS idx_dict_updated_at ON dict_entries(updated_at)',
+    );
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_cycles_item_seq '
+      'ON sale_cycles(item_id, seq)',
+    );
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_cycles_status ON sale_cycles(status)',
+    );
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_cycles_closed_at '
+      'ON sale_cycles(closed_at)',
+    );
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_cycles_updated_at '
+      'ON sale_cycles(updated_at)',
+    );
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_after_sales_item_id '
+      'ON after_sales(item_id)',
+    );
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_after_sales_updated_at '
+      'ON after_sales(updated_at)',
     );
     // 运营成本按日期筛（看板）与按 updated_at 增量同步。
     await customStatement(

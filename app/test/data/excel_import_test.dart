@@ -463,4 +463,118 @@ void main() {
     expect(preview.ok, isFalse);
     expect(preview.errors.map((e) => e.message).join(' | '), contains('费用id'));
   });
+
+  // -------------------------------------------------------------------
+  // 轮次列：旧文件缺列 ≠ 新文件空值
+  // -------------------------------------------------------------------
+  List<CellValue?> rowOf(List<String> headers, Map<String, String> values) =>
+      headers
+          .map(
+            (h) => (values[h] ?? '').isEmpty
+                ? null
+                : TextCellValue(values[h]!) as CellValue?,
+          )
+          .toList();
+
+  /// 旧格式：没有成交轮次 / 售后 sheet，费用表也没有「轮次」列。
+  Uint8List legacyBook({required List<Map<String, String>> expenseRows}) {
+    final legacyHeaders = ExcelSchema.expenseHeaders
+        .where((h) => h != ExcelSchema.cycleSeqRef)
+        .toList();
+    final book = Excel.createExcel();
+    final def = book.getDefaultSheet();
+    if (def != null && def != ExcelSchema.sheetItems) {
+      book.rename(def, ExcelSchema.sheetItems);
+    }
+    book.appendRow(ExcelSchema.sheetItems, headerRow(ExcelSchema.itemHeaders));
+    book.appendRow(
+      ExcelSchema.sheetItems,
+      itemRow({
+        ExcelSchema.id: 'p1',
+        ExcelSchema.title: '旧机',
+        ExcelSchema.buyPrice: '1000',
+        ExcelSchema.status: '已卖出',
+        ExcelSchema.sellPrice: '1200',
+      }),
+    );
+    book.appendRow(ExcelSchema.sheetExpenses, headerRow(legacyHeaders));
+    for (final values in expenseRows) {
+      book.appendRow(
+        ExcelSchema.sheetExpenses,
+        rowOf(legacyHeaders, values),
+      );
+    }
+    return Uint8List.fromList(book.save()!);
+  }
+
+  /// 库里已有一件商品 + 一条挂在第 1 轮上的费用。
+  Future<void> seedExpenseOnCycle() async {
+    final at = DateTime(2026, 1, 1, 12);
+    await db.into(db.items).insert(
+      ItemsCompanion.insert(
+        id: 'p1',
+        title: '旧机',
+        buyPriceCents: 100000,
+        status: const Value(ItemStatus.sold),
+        sellPriceCents: const Value(120000),
+        createdAt: at,
+        updatedAt: at,
+        deviceId: 'dev-test',
+      ),
+    );
+    await db.into(db.saleCycles).insert(
+      SaleCyclesCompanion.insert(
+        id: 'c1',
+        itemId: 'p1',
+        seq: 1,
+        status: const Value(CycleStatus.sold),
+        sellPriceCents: const Value(120000),
+        createdAt: at,
+        updatedAt: at,
+        deviceId: 'dev-test',
+      ),
+    );
+    await db.into(db.expenses).insert(
+      ExpensesCompanion.insert(
+        id: 'e1',
+        itemId: 'p1',
+        kind: ExpenseKind.sellFee,
+        side: ExpenseSide.sell,
+        amountCents: 1000,
+        cycleId: const Value('c1'),
+        createdAt: at,
+        updatedAt: at,
+        deviceId: 'dev-test',
+      ),
+    );
+  }
+
+  test('旧文件没有轮次列：不清空已有费用的 cycle_id', () async {
+    await seedExpenseOnCycle();
+
+    final preview = await service.parse(
+      legacyBook(
+        expenseRows: [
+          {
+            ExcelSchema.expenseId: 'e1',
+            ExcelSchema.expenseItemId: 'p1',
+            ExcelSchema.expenseKind: ExpenseKind.sellFee.label,
+            ExcelSchema.expenseSide: ExpenseSide.sell.label,
+            ExcelSchema.expenseAmount: '12',
+          },
+        ],
+      ),
+    );
+
+    expect(preview.ok, isTrue, reason: preview.describeErrors());
+    expect(preview.restoreMode, isFalse, reason: '旧格式仍走 save');
+    await service.apply(preview);
+
+    final row = await (db.select(
+      db.expenses,
+    )..where((t) => t.id.equals('e1'))).getSingle();
+    expect(row.cycleId, 'c1', reason: '旧表没有轮次信息，不能把归属清成商品底价');
+    expect(row.amountCents, 1200);
+  });
+
 }

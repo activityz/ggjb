@@ -4,8 +4,8 @@ import 'package:ggjb/domain/enums.dart';
 
 void main() {
   group('ExcelSchema 表头', () {
-    test('商品表 31 列且没有重复列名', () {
-      expect(ExcelSchema.itemHeaders.length, 31);
+    test('商品表 35 列且没有重复列名', () {
+      expect(ExcelSchema.itemHeaders.length, 35);
       expect(
         ExcelSchema.itemHeaders.toSet().length,
         ExcelSchema.itemHeaders.length,
@@ -18,6 +18,46 @@ void main() {
         ExcelSchema.expenseHeaders.toSet().length,
         ExcelSchema.expenseHeaders.length,
       );
+      expect(ExcelSchema.expenseHeaders.last, ExcelSchema.expenseNote);
+      expect(
+        ExcelSchema.expenseHeaders,
+        isNot(contains(ExcelSchema.cycleSeqRef)),
+      );
+    });
+
+    test('成交轮次表 11 列且没有重复列名', () {
+      expect(ExcelSchema.cycleHeaders.length, 11);
+      expect(
+        ExcelSchema.cycleHeaders.toSet().length,
+        ExcelSchema.cycleHeaders.length,
+      );
+      expect(ExcelSchema.cycleHeaders.first, ExcelSchema.cycleId);
+      expect(ExcelSchema.cycleHeaders, contains(ExcelSchema.cycleSeq));
+      expect(ExcelSchema.cycleHeaders, contains(ExcelSchema.cycleRefund));
+      expect(ExcelSchema.cycleHeaders, contains(ExcelSchema.cycleWasReceived));
+    });
+
+    test('售后表 7 列，不再带轮次列', () {
+      expect(ExcelSchema.afterSaleHeaders.length, 7);
+      expect(
+        ExcelSchema.afterSaleHeaders.toSet().length,
+        ExcelSchema.afterSaleHeaders.length,
+      );
+      expect(ExcelSchema.afterSaleHeaders.last, ExcelSchema.afterSaleNote);
+      expect(
+        ExcelSchema.afterSaleHeaders,
+        isNot(contains(ExcelSchema.cycleSeqRef)),
+      );
+    });
+
+    test('四张表名互不重复', () {
+      final sheets = {
+        ExcelSchema.sheetItems,
+        ExcelSchema.sheetExpenses,
+        ExcelSchema.sheetCycles,
+        ExcelSchema.sheetAfterSales,
+      };
+      expect(sheets.length, 4);
     });
 
     test('只读列都在商品表头里', () {
@@ -104,6 +144,37 @@ void main() {
   group('日期格式', () {
     test('常量是 yyyy-MM-dd，与导出写出的格式一致', () {
       expect(ExcelSchema.datePattern, 'yyyy-MM-dd');
+    });
+  });
+
+  group('轮次状态与布尔列', () {
+    test('轮次状态标签往返', () {
+      for (final value in CycleStatus.values) {
+        expect(
+          ExcelSchema.cycleStatusFromLabel(
+            ExcelSchema.cycleStatusLabel(value),
+          ),
+          value,
+        );
+      }
+    });
+
+    test('轮次状态 dbValue 也认，未知值返回 null', () {
+      for (final value in CycleStatus.values) {
+        expect(ExcelSchema.cycleStatusFromLabel(value.dbValue), value);
+      }
+      expect(ExcelSchema.cycleStatusFromLabel('待定'), isNull);
+    });
+
+    test('是否到账写中文，空串返回 null 由调用方给默认值', () {
+      expect(ExcelSchema.boolLabel(true), '是');
+      expect(ExcelSchema.boolLabel(false), '否');
+      expect(ExcelSchema.boolFromLabel('是'), isTrue);
+      expect(ExcelSchema.boolFromLabel('否'), isFalse);
+      expect(ExcelSchema.boolFromLabel('true'), isTrue);
+      expect(ExcelSchema.boolFromLabel('0'), isFalse);
+      expect(ExcelSchema.boolFromLabel(''), isNull);
+      expect(ExcelSchema.boolFromLabel('到账了'), isNull);
     });
   });
 }

@@ -265,6 +265,15 @@ class _ItemDetailPageState extends ConsumerState<ItemDetailPage> {
                     Money(line.totalCostCents).toYuanString(),
                     bold: true,
                   ),
+                  if (item.status == ItemStatus.inStock ||
+                      item.status == ItemStatus.listed)
+                    _kv(
+                      '在途成本',
+                      Money(detail.costCents + detail.afterSaleCents)
+                          .toYuanString(),
+                    ),
+                  if (item.status == ItemStatus.returned)
+                    _kv('在途成本', Money(detail.costCents).toYuanString()),
                   if (line.marginRate != null)
                     _kv(
                       '利润率',
@@ -276,6 +285,45 @@ class _ItemDetailPageState extends ConsumerState<ItemDetailPage> {
             .animate()
             .fadeIn(duration: 420.ms, curve: Curves.easeOut)
             .slideY(begin: 0.06, duration: 480.ms, curve: Curves.easeOutCubic),
+        const SizedBox(height: 16),
+        _sectionTitle('手机成本'),
+        GlassCard(
+          radius: 14,
+          blur: 12,
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            children: [
+              _kv('买入价', Money(item.buyPriceCents).toYuanString()),
+              _kv('费用合计', Money(detail.expenseCents).toYuanString()),
+              const Divider(height: 20),
+              _kv(
+                '成本合计',
+                Money(detail.costCents).toYuanString(),
+                bold: true,
+              ),
+            ],
+          ),
+        ),
+
+        if (item.status == ItemStatus.returned) ...[
+          const SizedBox(height: 16),
+          _sectionTitle('退货'),
+          GlassCard(
+            radius: 14,
+            blur: 12,
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              children: [
+                _kv('退款金额', Money(item.refundCents).toYuanString()),
+                _kv('退款到账', item.refundReceived ? '已到账' : '未到账'),
+                _kv('退货日期', _dateText(item.returnedAt)),
+                if ((item.returnNote ?? '').isNotEmpty)
+                  _kv('退货备注', item.returnNote!),
+              ],
+            ),
+          ),
+        ],
+
         // 费用紧跟在利润卡后面：它是「利润为什么是这个数」的明细，
         // 属于财务主线；时间、渠道、成色是属性，往后排。
         const SizedBox(height: 16),
@@ -418,7 +466,7 @@ class _ItemDetailPageState extends ConsumerState<ItemDetailPage> {
                 ),
                 label: const Text('标记已到账'),
               ),
-            // 已到账点错了可以退回，但不能直接退货——先退回已卖出。
+            // 已到账也能直接退货：退款金额默认等于卖价，钱原路退回。
             if (item.status == ItemStatus.completed)
               OutlinedButton.icon(
                 onPressed: _busy ? null : () => _unmarkCompleted(item.id),
@@ -440,11 +488,20 @@ class _ItemDetailPageState extends ConsumerState<ItemDetailPage> {
                 icon: const Icon(Icons.storefront_outlined, size: 18),
                 label: const Text('标记已上架'),
               ),
-            if (item.status == ItemStatus.sold)
+            if (item.status == ItemStatus.sold ||
+                item.status == ItemStatus.completed)
               OutlinedButton.icon(
-                onPressed: _busy ? null : () => _markReturned(item.id),
+                onPressed: _busy ? null : () => _markReturned(item),
                 icon: const Icon(Icons.undo, size: 18),
                 label: const Text('买家退货'),
+              ),
+            if (item.status == ItemStatus.sold ||
+                item.status == ItemStatus.completed ||
+                item.status == ItemStatus.returned)
+              OutlinedButton.icon(
+                onPressed: _busy ? null : () => _addAfterSale(item),
+                icon: const Icon(Icons.build_outlined, size: 18),
+                label: const Text('记售后'),
               ),
             if (item.status != ItemStatus.scrapped &&
                 item.status != ItemStatus.completed)
@@ -1083,11 +1140,44 @@ class _ItemDetailPageState extends ConsumerState<ItemDetailPage> {
     );
   }
 
-  Future<void> _markReturned(String itemId) async {
-    final ok = await _confirm('买家退货', '卖出记录会清空，卖出侧费用保留并计入亏损。');
-    if (!ok) return;
+  Future<void> _addAfterSale(Item item) async {
+    final draft = await showDialog<_AfterSaleDraft>(
+      context: context,
+      builder: (_) => const _AfterSaleDialog(),
+    );
+    if (draft == null || !mounted) return;
     await _run(
-      () => ref.read(itemRepositoryProvider).markReturned(itemId),
+      () => ref
+          .read(itemRepositoryProvider)
+          .addAfterSale(
+            itemId: item.id,
+            kind: draft.kind,
+            amountCents: draft.amountCents,
+            happenedAt: draft.happenedAt,
+            note: draft.note,
+          ),
+      '售后已记录',
+    );
+  }
+
+  Future<void> _markReturned(Item item) async {
+    final result = await showDialog<_ReturnResult>(
+      context: context,
+      builder: (_) => _ReturnDialog(
+        sellPriceCents: item.sellPriceCents ?? 0,
+        wasReceived: item.status == ItemStatus.completed,
+      ),
+    );
+    if (result == null || !mounted) return;
+    await _run(
+      () => ref
+          .read(itemRepositoryProvider)
+          .markReturned(
+            item.id,
+            refundCents: result.refundCents,
+            note: result.note,
+            markReceived: result.markReceived,
+          ),
       '已标记退货',
     );
   }
@@ -1168,6 +1258,9 @@ class _ItemDetailPageState extends ConsumerState<ItemDetailPage> {
     ref.invalidate(itemDetailProvider(widget.itemId));
     ref.invalidate(itemAttachmentsProvider(widget.itemId));
     ref.invalidate(profitSummaryProvider);
+    ref.invalidate(returnsProvider);
+    ref.invalidate(afterSalesProvider);
+    ref.invalidate(itemListProvider);
   }
 
   Future<bool> _confirm(String title, String body) async {
@@ -1444,6 +1537,265 @@ class _ThumbView extends ConsumerWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// 退货弹窗：钱没到过账时退款恒 0；到账后退货才填退款金额。
+class _ReturnResult {
+  const _ReturnResult({
+    required this.refundCents,
+    required this.note,
+    required this.markReceived,
+  });
+
+  final int refundCents;
+  final String? note;
+  final bool markReceived;
+}
+
+class _ReturnDialog extends StatefulWidget {
+  const _ReturnDialog({
+    required this.sellPriceCents,
+    required this.wasReceived,
+  });
+
+  final int sellPriceCents;
+  final bool wasReceived;
+
+  @override
+  State<_ReturnDialog> createState() => _ReturnDialogState();
+}
+
+class _ReturnDialogState extends State<_ReturnDialog> {
+  late bool _received = true;
+  late final TextEditingController _amount = TextEditingController(
+    text: Money(widget.sellPriceCents).toPlainString(),
+  );
+  final _note = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    _note.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final note = _note.text.trim().isEmpty ? null : _note.text.trim();
+    final parsed = Money.tryParseYuan(_amount.text);
+    if (parsed == null) {
+      setState(() => _error = '填一个金额');
+      return;
+    }
+    if (parsed.cents < 0) {
+      setState(() => _error = '不能是负数');
+      return;
+    }
+    if (parsed.cents > widget.sellPriceCents) {
+      setState(() => _error = '不能超过卖价');
+      return;
+    }
+    Navigator.of(context).pop(
+      _ReturnResult(
+        refundCents: parsed.cents,
+        note: note,
+        markReceived: widget.wasReceived || _received,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final maxYuan = Money(widget.sellPriceCents).toPlainString();
+    return AlertDialog(
+      title: const Text('买家退货'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (!widget.wasReceived)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                value: _received,
+                onChanged: (v) => setState(() => _received = v),
+                title: const Text('这单的钱到过账'),
+                subtitle: const Text('关掉表示退款是自掏腰包；默认按已收处理'),
+              ),
+            Text(
+              '退款默认 ${Money(widget.sellPriceCents).toYuanString()}，可手动改小。'
+              '${!widget.wasReceived && !_received ? ' 这单的钱没到过账，退款按自掏腰包计。' : ''}',
+              style: TextStyle(
+                fontSize: 12,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _amount,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: InputDecoration(
+                labelText: '退款金额（元）*',
+                hintText: '最多 $maxYuan',
+                errorText: _error,
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _note,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: '备注',
+                hintText: '退货原因，可不填',
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('确认退货')),
+      ],
+    );
+  }
+}
+
+/// 售后录入结果。
+class _AfterSaleDraft {
+  const _AfterSaleDraft({
+    required this.kind,
+    required this.amountCents,
+    required this.happenedAt,
+    this.note,
+  });
+
+  final String kind;
+  final int amountCents;
+  final DateTime happenedAt;
+  final String? note;
+}
+
+/// 记一笔售后：类型（维修 / 赠送 / 其他）、金额、日期、备注。
+class _AfterSaleDialog extends StatefulWidget {
+  const _AfterSaleDialog();
+
+  @override
+  State<_AfterSaleDialog> createState() => _AfterSaleDialogState();
+}
+
+class _AfterSaleDialogState extends State<_AfterSaleDialog> {
+  static const _kinds = ['维修', '赠送', '其他'];
+
+  String _kind = _kinds.first;
+  final _amount = TextEditingController();
+  final _note = TextEditingController();
+  DateTime _at = DateTime.now();
+  String? _error;
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    _note.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final parsed = Money.tryParseYuan(_amount.text);
+    if (parsed == null || parsed.cents <= 0) {
+      setState(() => _error = '填一个大于 0 的金额');
+      return;
+    }
+    final note = _note.text.trim();
+    Navigator.of(context).pop(
+      _AfterSaleDraft(
+        kind: _kind,
+        amountCents: parsed.cents,
+        happenedAt: _at,
+        note: note.isEmpty ? null : note,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('记一笔售后'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final kind in _kinds)
+                  ChoiceChip(
+                    label: Text(kind),
+                    selected: _kind == kind,
+                    onSelected: (_) => setState(() => _kind = kind),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _amount,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: InputDecoration(
+                labelText: '金额（元）*',
+                hintText: '例：200',
+                errorText: _error,
+              ),
+            ),
+            const SizedBox(height: 12),
+            InkWell(
+              onTap: () async {
+                final picked = await showDatePicker(
+                  context: context,
+                  firstDate: DateTime(2000),
+                  lastDate: DateTime(2100),
+                  initialDate: _at,
+                  helpText: '售后发生在哪天',
+                );
+                if (picked != null) setState(() => _at = picked);
+              },
+              child: InputDecorator(
+                decoration: const InputDecoration(labelText: '日期'),
+                child: Row(
+                  children: [
+                    Expanded(child: Text(DateRange.formatDate(_at))),
+                    const Icon(Icons.calendar_today_outlined, size: 16),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _note,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: '备注',
+                hintText: '修了什么 / 送了什么，可不填',
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('存下')),
+      ],
     );
   }
 }

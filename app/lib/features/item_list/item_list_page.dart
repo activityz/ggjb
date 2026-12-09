@@ -16,7 +16,7 @@ import '../../ui/glass_card.dart';
 import '../../ui/particles.dart';
 import '../../ui/shimmer.dart';
 import '../item_detail/item_detail_page.dart';
-import '../item_edit/item_edit_page.dart';
+import '../item_edit/item_open.dart';
 import '../warranty/warranty_card_dialog.dart';
 
 /// 明细列表：搜索 + 状态筛选 + 单件盈亏。
@@ -208,6 +208,7 @@ class _ItemListPageState extends ConsumerState<ItemListPage> {
                             itemBuilder: (context, i) {
                               final tile = _ItemTile(
                                 row: rows[i],
+                                showLoss: _onlyLoss,
                                 onTap: () =>
                                     _openDetail(context, rows[i].item.id),
                                 onDelete: () => _confirmDelete(rows[i]),
@@ -274,7 +275,7 @@ class _ItemListPageState extends ConsumerState<ItemListPage> {
   /// 分两段而不是一个弹窗塞完：日历一旦展开就盖住整屏，快捷入口和一整年的
   /// 滚动条会互相挤。常用区间给一排快捷入口，剩下的交给系统日期区间选择器。
   Future<void> _pickDateFilter() async {
-    var field = _dateField ?? DateField.sell;
+    var field = _dateField ?? DateField.both;
     final now = DateTime.now();
 
     final picked =
@@ -337,6 +338,13 @@ class _ItemListPageState extends ConsumerState<ItemListPage> {
                           onPressed: () => Navigator.of(ctx).pop((
                             field: field,
                             range: DateRange.thisMonth(now),
+                          )),
+                        ),
+                        ActionChip(
+                          label: const Text('今天'),
+                          onPressed: () => Navigator.of(ctx).pop((
+                            field: field,
+                            range: DateRange(from: now, to: now),
                           )),
                         ),
                         ActionChip(
@@ -424,10 +432,8 @@ class _ItemListPageState extends ConsumerState<ItemListPage> {
   }
 
   Future<void> _openEditor(BuildContext context, String? itemId) async {
-    final saved = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(builder: (_) => ItemEditPage(itemId: itemId)),
-    );
-    if (saved == true) _reload();
+    final saved = await openItemEditor(context, itemId: itemId);
+    if (saved) _reload();
   }
 
   Future<void> _openDetail(BuildContext context, String itemId) async {
@@ -484,11 +490,15 @@ class _ItemTile extends StatelessWidget {
     required this.row,
     required this.onTap,
     required this.onDelete,
+    this.showLoss = false,
   });
 
   final ItemListRow row;
   final VoidCallback onTap;
   final VoidCallback onDelete;
+
+  /// 亏损下钻时显示「所有负轮之和」，而不是最新轮的损益。
+  final bool showLoss;
 
   /// 长按出菜单。列表上直接摆一个删除按钮太吵，但删除又必须能一步到，
   /// 所以走长按 —— 和手机相册删照片是同一个手势。
@@ -556,7 +566,7 @@ class _ItemTile extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final item = row.item;
     final line = row.profitLine;
-    final profit = line.profitCents;
+    final profit = showLoss ? row.lossCents : line.profitCents;
 
     return GlassCard(
       radius: 12,
@@ -659,6 +669,14 @@ class _ItemTile extends StatelessWidget {
                           : Money(item.sellPriceCents!).toYuanString(),
                       color: scheme.onSurfaceVariant,
                     ),
+                    if (row.capitalCents > 0) ...[
+                      const SizedBox(width: 12),
+                      _PriceTag(
+                        label: '本金',
+                        text: Money(row.capitalCents).toYuanString(),
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ],
                     // 抵扣单独成段：它不是卖价的一部分，塞进「卖」会被读成
                     // 「这台卖了 ¥2,300，其中 ¥800 是旧机」，账就乱了。
                     if (line.isTradeIn) ...[

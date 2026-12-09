@@ -285,8 +285,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute<void>(
-                        builder: (_) =>
-                            const OperatingCostPage(filter: DashboardFilter()),
+                        builder: (_) => Scaffold(
+                          appBar: AppBar(title: const Text('运营成本')),
+                          body: const OperatingCostPage(),
+                        ),
                       ),
                     ),
                   ),
@@ -363,7 +365,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       leading: const Icon(Icons.savings_outlined),
                       title: const Text('累计净到手'),
                       trailing: Text(
-                        Money(agg.summary.netProfitCents).toYuanString(),
+                        Money(agg.netAfterOperatingCents).toYuanString(),
                         style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                     ),
@@ -412,7 +414,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   ListTile(
                     leading: const Icon(Icons.grid_on),
                     title: const Text('导出 Excel'),
-                    subtitle: const Text('两个表：商品（含盈亏）+ 费用明细，可用 Excel 打开'),
+                    subtitle: const Text(
+                      '三个表：商品、费用明细、售后，可用 Excel 打开',
+                    ),
                     trailing: _excelExporting
                         ? const SizedBox(
                             width: 16,
@@ -879,7 +883,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         content: Text(
           '${preview.describe()}。\n\n'
           '有 id 且本地存在的按新值覆盖，id 不在本地的补进来，'
-          '没有 id 的当作新记录；每件商品的费用会按表里的内容整体替换。',
+          '没有 id 的当作新记录；每件商品的费用 / 售后按表里的内容整体替换。',
         ),
         actions: [
           TextButton(
@@ -902,7 +906,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       setState(() => _excelImporting = false);
       ref.invalidate(dbStatsProvider);
       ref.invalidate(profitSummaryProvider);
-      _toast('已写入 $written 件商品、${preview.expenseCount} 条费用');
+      _toast(
+        '已写入 $written 件商品、${preview.expenseCount} 条费用、'
+        '${preview.afterSaleCount} 条售后',
+      );
     } catch (e) {
       if (!mounted) return;
       setState(() => _excelImporting = false);

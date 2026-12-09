@@ -162,6 +162,11 @@ class _DictSheetState extends ConsumerState<DictSheet> {
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
+                  IconButton(
+                    tooltip: '新增${widget.title}',
+                    icon: const Icon(Icons.add),
+                    onPressed: _addFromDialog,
+                  ),
                 ],
               ),
             ),
@@ -237,15 +242,71 @@ class _DictSheetState extends ConsumerState<DictSheet> {
     );
   }
 
+  /// 顶栏「+」：不依赖搜索词，直接新增一个值。
+  ///
+  /// 空值不关弹窗也不写库；重名交给 DAO 的「同名复用」处理，
+  /// 所以这里只管把文本递过去。
+  Future<void> _addFromDialog() async {
+    final controller = TextEditingController();
+    final label = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('新增${widget.title}'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: '输入一个新的值'),
+          onSubmitted: (v) {
+            final text = v.trim();
+            if (text.isEmpty) return;
+            Navigator.of(ctx).pop(text);
+          },
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final text = controller.text.trim();
+              if (text.isEmpty) return;
+              Navigator.of(ctx).pop(text);
+            },
+            child: const Text('存下'),
+          ),
+        ],
+      ),
+    );
+    final text = (label ?? '').trim();
+    if (text.isEmpty || !mounted) return;
+    await _addLabel(text);
+  }
+
   Future<void> _addNew() async {
     final label = _keyword;
     if (label.isEmpty) return;
+    await _addLabel(label);
+  }
+
+  /// 写库 → 刷新 → 选中并关闭弹窗。底部快捷入口与顶栏「+」共用这一条路径。
+  Future<bool> _addLabel(String label) async {
     final dao = ref.read(dictDaoProvider);
     try {
       // 父项只给了文本，新增子项时要先换成真 id，否则挂不上。
       String? parentId;
       if (widget.parentLabel != null && widget.parentKind != null) {
         parentId = await dao.idOfLabel(widget.parentKind!, widget.parentLabel!);
+        if (parentId == null) {
+          if (mounted) {
+            ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(
+                SnackBar(content: Text('先选${widget.parentKind}再新增${widget.title}')),
+              );
+          }
+          return false;
+        }
       }
       await dao.insert(
         kind: widget.kind,
@@ -253,15 +314,17 @@ class _DictSheetState extends ConsumerState<DictSheet> {
         parentId: parentId,
         deviceId: ref.read(deviceIdProvider),
       );
-      if (!mounted) return;
+      if (!mounted) return false;
       _search.clear();
       setState(() => _keyword = '');
       Navigator.of(context).pop(label);
+      return true;
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted) return false;
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text('加进字典失败：$e')));
+      return false;
     }
   }
 }

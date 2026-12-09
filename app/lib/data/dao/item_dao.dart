@@ -5,46 +5,129 @@ import '../../domain/enums.dart';
 import '../../domain/profit.dart';
 import '../db/app_database.dart';
 
-/// 一件商品 + 它的全部未删除费用。
+/// 一件商品 + 它的全部未删除费用 / 售后。
 class ItemWithExpenses {
-  const ItemWithExpenses({required this.item, required this.expenses});
+  const ItemWithExpenses({
+    required this.item,
+    required this.expenses,
+    this.afterSales = const [],
+  });
 
   final Item item;
   final List<Expense> expenses;
+  final List<AfterSale> afterSales;
 
   int get expenseCents => expenses.fold(0, (sum, e) => sum + e.amountCents);
 
-  /// 换算成利润口径的输入。**利润只能由 [ProfitLine] 计算**。
-  ProfitLine toProfitLine() => ProfitLine(
-    itemId: item.id,
-    status: item.status,
-    buyPriceCents: item.buyPriceCents,
+  int get afterSaleCents =>
+      afterSales.fold(0, (sum, a) => sum + a.amountCents);
+
+  /// 手机成本 = 买入 + 所有费用（不再按轮次分摊）。
+  int get costCents => item.buyPriceCents + expenseCents;
+
+  ProfitLine toProfitLine() => _itemLine(
+    item,
     expenseCents: expenseCents,
-    sellPriceCents: item.sellPriceCents,
-    tradeInCents: item.tradeInCents ?? 0,
+    afterSaleCents: afterSaleCents,
   );
 }
 
-/// 列表页用的轻量行：不读 BLOB，只挑一张缩略图。
+/// 列表页用的轻量行。
 class ItemListRow {
   const ItemListRow({
     required this.item,
     required this.expenseCents,
+    this.afterSaleCents = 0,
     required this.thumb,
   });
 
   final Item item;
   final int expenseCents;
+  final int afterSaleCents;
   final Uint8List? thumb;
 
-  ProfitLine get profitLine => ProfitLine(
-    itemId: item.id,
-    status: item.status,
-    buyPriceCents: item.buyPriceCents,
+  ProfitLine get profitLine => _itemLine(
+    item,
     expenseCents: expenseCents,
-    sellPriceCents: item.sellPriceCents,
-    tradeInCents: item.tradeInCents ?? 0,
+    afterSaleCents: afterSaleCents,
   );
+
+  int get lossCents {
+    final p = profitLine.profitCents ?? 0;
+    return p < 0 ? p : 0;
+  }
+
+  bool get hasLoss => lossCents < 0;
+
+  /// 在途本金：在库/在架 = 买入 + 费用 + 售后；已退货 = 买入 + 费用。
+  int get capitalCents {
+    if (item.status == ItemStatus.inStock ||
+        item.status == ItemStatus.listed) {
+      return item.buyPriceCents + expenseCents + afterSaleCents;
+    }
+    if (item.status == ItemStatus.returned) {
+      return item.buyPriceCents + expenseCents;
+    }
+    return 0;
+  }
+}
+
+/// 商品当前状态 → 利润行。退货只算净退款；成本在资产行里。
+ProfitLine _itemLine(
+  Item item, {
+  required int expenseCents,
+  required int afterSaleCents,
+}) {
+  switch (item.status) {
+    case ItemStatus.sold:
+    case ItemStatus.completed:
+      return ProfitLine(
+        itemId: item.id,
+        status: item.status,
+        buyPriceCents: item.buyPriceCents,
+        expenseCents: expenseCents,
+        afterSaleCents: afterSaleCents,
+        sellPriceCents: item.sellPriceCents,
+        tradeInCents: item.tradeInCents ?? 0,
+        kind: ProfitKind.sale,
+        date: item.sellDate ?? item.updatedAt,
+      );
+    case ItemStatus.returned:
+      return ProfitLine(
+        itemId: item.id,
+        status: ItemStatus.returned,
+        buyPriceCents: 0,
+        expenseCents: 0,
+        afterSaleCents: afterSaleCents,
+        sellPriceCents: item.sellPriceCents,
+        refundCents: item.refundCents,
+        refundReceived: item.refundReceived,
+        kind: ProfitKind.returnCycle,
+        date: item.returnedAt,
+      );
+    case ItemStatus.scrapped:
+      return ProfitLine(
+        itemId: item.id,
+        status: ItemStatus.scrapped,
+        buyPriceCents: item.buyPriceCents,
+        expenseCents: expenseCents,
+        afterSaleCents: afterSaleCents,
+        tradeInCents: item.tradeInCents ?? 0,
+        kind: ProfitKind.sale,
+        date: item.updatedAt,
+      );
+    case ItemStatus.inStock:
+    case ItemStatus.listed:
+      return ProfitLine(
+        itemId: item.id,
+        status: item.status,
+        buyPriceCents: item.buyPriceCents,
+        expenseCents: expenseCents,
+        afterSaleCents: afterSaleCents,
+        tradeInCents: item.tradeInCents ?? 0,
+        kind: ProfitKind.asset,
+      );
+  }
 }
 
 class ItemDao {
@@ -53,12 +136,6 @@ class ItemDao {
   final AppDatabase _db;
 
   /// 列表流：商品 + 费用合计 + 首图缩略图。
-  ///
-  /// 用 join 一次拿全，避免 N+1；费用按行展开后在这里聚合回商品。
-  ///
-  /// [dateField] / [range] 一起给才生效：只看其中一个是没意义的
-  /// （「按卖出日期」得先说清是哪一段）。区间两端可以只给一头 ——
-  /// 只填开始日就是「这天之后」，只填结束日就是「这天之前」。
   Stream<List<ItemListRow>> watchList({
     ItemStatus? status,
     Set<ItemStatus>? statuses,
@@ -75,8 +152,6 @@ class ItemDao {
     ]);
 
     query.where(_db.items.deletedAt.isNull());
-    // 一组状态优先：看板的「已卖出」= sold + completed，「未卖」= inStock + listed；
-    // 单状态留给列表页的状态 chip。
     if (statuses != null && statuses.isNotEmpty) {
       query.where(_db.items.status.isInValues(statuses.toList()));
     } else if (status != null) {
@@ -94,9 +169,6 @@ class ItemDao {
     }
 
     if (dateField != null) {
-      // 半开区间 [start, endExclusive)：右端用小于是对的。
-      // 写成 `<=` 且 to 取「下一天 0 点」，会把第二天 0:00:00 整的
-      // 单子也算进今天。
       final from = range?.startInclusive;
       final to = range?.endExclusive;
       if (from != null || to != null) {
@@ -115,9 +187,22 @@ class ItemDao {
             if (to != null) {
               query.where(_db.items.sellDate.isSmallerThanValue(to));
             }
+          case DateField.both:
+            Expression<bool> buy = const Constant(true);
+            Expression<bool> sell = const Constant(true);
+            if (from != null) {
+              buy = buy & _db.items.buyDate.isBiggerOrEqualValue(from);
+              sell = sell & _db.items.sellDate.isBiggerOrEqualValue(from);
+            }
+            if (to != null) {
+              buy = buy & _db.items.buyDate.isSmallerThanValue(to);
+              sell = sell & _db.items.sellDate.isSmallerThanValue(to);
+            }
+            query.where(buy | sell);
         }
       }
     }
+
     query.orderBy([
       OrderingTerm(expression: _db.items.updatedAt, mode: OrderingMode.desc),
     ]);
@@ -141,12 +226,20 @@ class ItemDao {
       if (order.isEmpty) return const <ItemListRow>[];
 
       final thumbs = await _loadThumbs(order);
+      final afterSales = await (_db.select(_db.afterSales)
+            ..where((t) => t.itemId.isIn(order) & t.deletedAt.isNull()))
+          .get();
+      final afterByItem = <String, int>{};
+      for (final a in afterSales) {
+        afterByItem[a.itemId] = (afterByItem[a.itemId] ?? 0) + a.amountCents;
+      }
 
       return order
           .map(
             (id) => ItemListRow(
               item: items[id]!,
               expenseCents: expenses[id] ?? 0,
+              afterSaleCents: afterByItem[id] ?? 0,
               thumb: thumbs[id],
             ),
           )
@@ -185,7 +278,16 @@ class ItemDao {
               ..where((t) => t.itemId.equals(id) & t.deletedAt.isNull())
               ..orderBy([(t) => OrderingTerm(expression: t.createdAt)]))
             .get();
-    return ItemWithExpenses(item: item, expenses: expenses);
+    final afterSales =
+        await (_db.select(_db.afterSales)
+              ..where((t) => t.itemId.equals(id) & t.deletedAt.isNull())
+              ..orderBy([(t) => OrderingTerm.desc(t.happenedAt)]))
+            .get();
+    return ItemWithExpenses(
+      item: item,
+      expenses: expenses,
+      afterSales: afterSales,
+    );
   }
 
   Future<List<Item>> allItems() =>
@@ -194,64 +296,97 @@ class ItemDao {
   Future<List<Expense>> allExpenses() =>
       (_db.select(_db.expenses)..where((t) => t.deletedAt.isNull())).get();
 
-  /// 全量利润行（看板与导出用）。数据量在几千级，一次拉全再在内存聚合最省事。
-  ///
-  /// [dateField] / [range] 用来给看板做「按时间段」筛选：
-  /// 过滤发生在 SQL（走 buy_date / sell_date 索引），
-  /// 聚合口径仍然只有 [ProfitCalculator.aggregate] 一处。
+  /// 全量利润行（看板与导出用）：一件商品一行；退货额外一条资产行。
   Future<List<ProfitLine>> allProfitLines({
     DateField? dateField,
     DateRange? range,
   }) async {
-    final q = _db.select(_db.items)..where((t) => t.deletedAt.isNull());
-    if (dateField != null) {
-      final from = range?.startInclusive;
-      final to = range?.endExclusive;
-      switch (dateField) {
-        case DateField.buy:
-          if (from != null) {
-            q.where((t) => t.buyDate.isBiggerOrEqualValue(from));
-          }
-          if (to != null) {
-            q.where((t) => t.buyDate.isSmallerThanValue(to));
-          }
-        case DateField.sell:
-          if (from != null) {
-            q.where((t) => t.sellDate.isBiggerOrEqualValue(from));
-          }
-          if (to != null) {
-            q.where((t) => t.sellDate.isSmallerThanValue(to));
-          }
+    final items = await (_db.select(
+      _db.items,
+    )..where((t) => t.deletedAt.isNull())).get();
+    final expenses = await allExpenses();
+    final afterSales = await (_db.select(
+      _db.afterSales,
+    )..where((t) => t.deletedAt.isNull())).get();
+
+    final expenseByItem = <String, int>{};
+    for (final e in expenses) {
+      expenseByItem[e.itemId] =
+          (expenseByItem[e.itemId] ?? 0) + e.amountCents;
+    }
+    final afterByItem = <String, int>{};
+    for (final a in afterSales) {
+      afterByItem[a.itemId] = (afterByItem[a.itemId] ?? 0) + a.amountCents;
+    }
+
+    final lines = <ProfitLine>[];
+    final buyDateByItem = <String, DateTime?>{};
+    for (final item in items) {
+      buyDateByItem[item.id] = item.buyDate;
+      final expense = expenseByItem[item.id] ?? 0;
+      final after = afterByItem[item.id] ?? 0;
+
+      switch (item.status) {
+        case ItemStatus.sold:
+        case ItemStatus.completed:
+          lines.add(
+            _itemLine(item, expenseCents: expense, afterSaleCents: after),
+          );
+        case ItemStatus.returned:
+          // 退货只算净退款；手机成本另出资产行，进在途。
+          lines.add(
+            _itemLine(item, expenseCents: expense, afterSaleCents: after),
+          );
+          lines.add(
+            ProfitLine(
+              itemId: item.id,
+              status: ItemStatus.returned,
+              buyPriceCents: item.buyPriceCents,
+              expenseCents: expense,
+              kind: ProfitKind.asset,
+            ),
+          );
+        case ItemStatus.scrapped:
+          lines.add(
+            _itemLine(item, expenseCents: expense, afterSaleCents: after),
+          );
+        case ItemStatus.inStock:
+        case ItemStatus.listed:
+          lines.add(
+            _itemLine(item, expenseCents: expense, afterSaleCents: after),
+          );
       }
     }
 
-    final items = await q.get();
-    final expenses = await allExpenses();
-    final byItem = <String, int>{};
-    for (final e in expenses) {
-      byItem[e.itemId] = (byItem[e.itemId] ?? 0) + e.amountCents;
+    if (dateField == null || range == null || range.isEmpty) return lines;
+
+    final from = range.startInclusive;
+    final to = range.endExclusive;
+    bool inRange(DateTime? d) {
+      if (d == null) return false;
+      if (from != null && d.isBefore(from)) return false;
+      if (to != null && !d.isBefore(to)) return false;
+      return true;
     }
-    return items
-        .map(
-          (item) => ProfitLine(
-            itemId: item.id,
-            status: item.status,
-            buyPriceCents: item.buyPriceCents,
-            expenseCents: byItem[item.id] ?? 0,
-            sellPriceCents: item.sellPriceCents,
-            tradeInCents: item.tradeInCents ?? 0,
-          ),
-        )
-        .toList(growable: false);
+
+    bool matches(ProfitLine line) {
+      if (line.kind == ProfitKind.asset) return true;
+      switch (dateField) {
+        case DateField.buy:
+          return inRange(buyDateByItem[line.itemId]);
+        case DateField.sell:
+          return inRange(line.date);
+        case DateField.both:
+          return inRange(buyDateByItem[line.itemId]) || inRange(line.date);
+      }
+    }
+
+    return lines.where(matches).toList(growable: false);
   }
 
   Future<Item?> findById(String id) =>
       (_db.select(_db.items)..where((t) => t.id.equals(id))).getSingleOrNull();
 
-  /// 扫码定位：按主键取一条**未删除**的记录。
-  ///
-  /// 软删的行算「没有」——扫到已被删除的标签要提示找不到，
-  /// 而不是打开一个已经删掉的详情页。
   Future<Item?> findActiveById(String id) => (_db.select(_db.items)
     ..where((t) => t.id.equals(id) & t.deletedAt.isNull())).getSingleOrNull();
 
@@ -262,7 +397,6 @@ class ItemDao {
     _db.items,
   )..where((t) => t.id.equals(companion.id.value))).write(companion);
 
-  /// 软删除：物理删除会被对端同步复活，因此只写墓碑。
   Future<void> softDeleteItem(String id, {required DateTime now}) async {
     await (_db.update(_db.items)..where((t) => t.id.equals(id))).write(
       ItemsCompanion(deletedAt: Value(now), updatedAt: Value(now)),
@@ -275,6 +409,11 @@ class ItemDao {
     )..where((t) => t.itemId.equals(id))).write(
       AttachmentsCompanion(deletedAt: Value(now), updatedAt: Value(now)),
     );
+    await (_db.update(
+      _db.afterSales,
+    )..where((t) => t.itemId.equals(id))).write(
+      AfterSalesCompanion(deletedAt: Value(now), updatedAt: Value(now)),
+    );
   }
 
   Future<void> insertExpense(ExpensesCompanion companion) =>
@@ -285,7 +424,6 @@ class ItemDao {
         ExpensesCompanion(deletedAt: Value(now), updatedAt: Value(now)),
       );
 
-  /// 写入或覆盖一条费用（编辑时整条替换）。
   Future<void> upsertExpense(ExpensesCompanion companion) =>
       _db.into(_db.expenses).insertOnConflictUpdate(companion);
 }

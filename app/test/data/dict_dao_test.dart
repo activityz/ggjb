@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ggjb/data/dao/dict_dao.dart';
 import 'package:ggjb/data/db/app_database.dart';
@@ -141,5 +142,31 @@ void main() {
     await add('color', '黑色');
     final all = await dao.watchAll().first;
     expect(all.map((e) => e.kind), ['brand', 'color']);
+  });
+
+  test('用户自建项排在内置项之前，组内仍按 sort_order 再按 label', () async {
+    final now = DateTime(2026, 3, 1);
+    Future<void> builtIn(String id, String label, int order) => db
+        .into(db.dictEntries)
+        .insert(
+          DictEntriesCompanion.insert(
+            id: id,
+            kind: 'brand',
+            label: label,
+            sortOrder: Value(order),
+            builtIn: Value(1),
+            createdAt: now,
+            updatedAt: now,
+            deviceId: 'dev-test',
+          ),
+        );
+
+    await builtIn('b1', 'Apple', 0);
+    await builtIn('b2', 'Xiaomi', 1);
+    // 自建项：insert 会把它追加到末尾（sort_order = 2）
+    await add('brand', '魅族');
+
+    final list = await dao.allOfKind('brand');
+    expect(list.map((e) => e.label), ['魅族', 'Apple', 'Xiaomi']);
   });
 }

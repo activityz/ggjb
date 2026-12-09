@@ -9,6 +9,7 @@ import 'package:ggjb/data/db/app_database.dart';
 import 'package:ggjb/domain/enums.dart';
 import 'package:ggjb/features/dashboard/dashboard_page.dart';
 import 'package:ggjb/features/item_list/item_list_page.dart';
+import 'package:ggjb/ui/rolling_number.dart';
 
 /// seam: DashboardPage —— 三颗胶囊必须能下钻，且状态集合与 profit.dart 口径一致。
 /// 口径：已卖出 = {sold, completed}；待收 = {sold}；未卖 = {inStock, listed}。
@@ -116,6 +117,43 @@ void main() {
 
     final page = tester.widget<ItemListPage>(find.byType(ItemListPage));
     expect(page.initialFilter?.status, ItemStatus.sold);
+
+    await settle(tester);
+  });
+
+  testWidgets('手机类页分已到账 / 待到账两栏，各自四项可核对', (tester) async {
+    await seedMixed();
+    await pumpDashboard(tester);
+
+    expect(find.text('已到账'), findsOneWidget);
+    expect(find.text('待到账'), findsOneWidget);
+
+    // 已到账：1 单 completed → 货款 1200、成本 1000、毛利 200
+    expect(find.text('¥1,200'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate((w) => w is RollingNumber && w.text == '¥200'),
+      findsOneWidget,
+    );
+    // 待到账：2 单 sold → 货款 2400、成本 2000、毛利 400
+    expect(find.text('¥2,400'), findsOneWidget);
+    expect(find.text('¥2,000'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate((w) => w is RollingNumber && w.text == '¥400'),
+      findsOneWidget,
+    );
+    // 在库那台只出现在「在途占用」大卡里
+    expect(find.text('在途占用'), findsOneWidget);
+    expect(find.textContaining('件未卖出'), findsOneWidget);
+
+    await settle(tester);
+  });
+
+  testWidgets('手机类页不再出现按分类 / 按渠道排行', (tester) async {
+    await seedMixed();
+    await pumpDashboard(tester);
+
+    expect(find.text('按分类'), findsNothing);
+    expect(find.text('按卖出渠道'), findsNothing);
 
     await settle(tester);
   });

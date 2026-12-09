@@ -80,6 +80,7 @@ openspec archive <kebab-name>     # 归档进 changes/archive/，delta 合进 op
 `openspec/specs/` 是「当前真相」，`openspec/changes/` 只放未归档提案。
 汇报按「文件变更展示」硬规则：逐文件贴 diff，末尾单独写「改动清单：」。
 生成长文档（proposal / design / 汇报正文）后，先给 3–5 行短总结——做什么、关键取舍、代价、当前状态——再贴全文或 diff。用户原话：「以后每次生成文档后总结一下，太长了看不完」。
+- 用户给的正文（保修条款、提示文案等）逐字照抄，不改写、不精简、不「优化」措辞；字号、行距、留白这类排版细节自己定，不要为它停下来问。用户原话：「条款内容和我给你发的一致就行，字号间距排版你随意调整」。
 
 ### 1.7 违规处理
 
@@ -119,6 +120,7 @@ openspec archive <kebab-name>     # 归档进 changes/archive/，delta 合进 op
 
 `flutter build apk` / `flutter build windows` / 任何产出安装包的命令，一律不主动执行，
 必须用户明确要求。
+- 出新版本后，`dist/` 里被取代的旧版本包直接删掉，不必再问（用户原话：「dist旧版本全部删除」；此前每轮都要确认一次）。
 `build_runner` / `analyze` / `test` 属本地校验，可以自行执行，但必须在汇报里列出命令与结果。
 
 ## 4. 只用 fvm 3.47.1

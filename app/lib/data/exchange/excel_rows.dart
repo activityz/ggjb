@@ -15,6 +15,12 @@ class ExcelSchema {
   static const String sheetItems = '商品';
   static const String sheetExpenses = '费用明细';
 
+  /// 成交轮次：一件商品每卖一次一条，历史成交全在这张表。
+  static const String sheetCycles = '成交轮次';
+
+  /// 售后成本：卖出之后的维修 / 赠送。
+  static const String sheetAfterSales = '售后';
+
   // -------------------------------------------------------------------
   // 商品表头。顺序即导出顺序；导出的第一行就是这张表。
   // -------------------------------------------------------------------
@@ -85,6 +91,14 @@ class ExcelSchema {
   static const String note = '备注';
   static const String lotId = '批次号';
 
+  // -------------------------------------------------------------------
+  // v10 商品级退货退款（追加在商品表最后）
+  // -------------------------------------------------------------------
+  static const String refundCents = '退款金额';
+  static const String refundReceived = '退款到账';
+  static const String returnedAt = '退货日期';
+  static const String returnNote = '退货备注';
+
   static const List<String> itemHeaders = <String>[
     id,
     title,
@@ -117,6 +131,10 @@ class ExcelSchema {
     profitRate,
     note,
     lotId,
+    refundCents,
+    refundReceived,
+    returnedAt,
+    returnNote,
   ];
 
   /// 只读列：导出时算好写死，导入时直接忽略用户改的值。
@@ -129,6 +147,71 @@ class ExcelSchema {
     profitAmount,
     profitRate,
   };
+
+  // -------------------------------------------------------------------
+  // 成交轮次表头
+  //
+  // 商品表上的「卖出价 / 卖出日期」只是当前轮的投影；历史轮次只在这张表里。
+  // 导出写全部未删轮次，导入按「轮次id」原地 upsert。
+  // -------------------------------------------------------------------
+  static const String cycleId = '轮次id';
+  static const String cycleItemId = '商品id';
+  static const String cycleItemTitle = '商品名称';
+
+  /// 同一件商品内的序号：第 1 次卖出为 1，退货后再卖为 2。
+  ///
+  /// 费用表与售后表的「轮次」列写的就是这个序号 —— 用户看不懂 UUID，
+  /// 但能看懂「第 2 轮」。导入时再按 (商品id, 序号) 换回轮次 id。
+  static const String cycleSeq = '序号';
+  static const String cycleStatus = '状态';
+  static const String cycleSellPrice = '卖价';
+  static const String cycleSellDate = '卖出日期';
+  static const String cycleRefund = '退款';
+  static const String cycleWasReceived = '是否到账';
+  static const String cycleClosedAt = '结束日期';
+  static const String cycleNote = '备注';
+
+  static const List<String> cycleHeaders = <String>[
+    cycleId,
+    cycleItemId,
+    cycleItemTitle,
+    cycleSeq,
+    cycleStatus,
+    cycleSellPrice,
+    cycleSellDate,
+    cycleRefund,
+    cycleWasReceived,
+    cycleClosedAt,
+    cycleNote,
+  ];
+
+  // -------------------------------------------------------------------
+  // 售后表头
+  // -------------------------------------------------------------------
+  static const String afterSaleId = '售后id';
+  static const String afterSaleItemId = '商品id';
+  static const String afterSaleItemTitle = '商品名称';
+  static const String afterSaleKind = '类型';
+  static const String afterSaleAmount = '金额';
+  static const String afterSaleDate = '发生日期';
+  static const String afterSaleNote = '备注';
+
+  static const List<String> afterSaleHeaders = <String>[
+    afterSaleId,
+    afterSaleItemId,
+    afterSaleItemTitle,
+    afterSaleKind,
+    afterSaleAmount,
+    afterSaleDate,
+    afterSaleNote,
+  ];
+
+  /// 归属轮次（写序号，空 = 商品底价）。
+  ///
+  /// 费用明细与售后两张表共用这一列名。两张表里它都排最后，
+  /// 旧文件没有这一列 —— 缺列时导入保留库内已有的 cycle_id，
+  /// 不能把每轮费用悄悄清回商品底价。
+  static const String cycleSeqRef = '轮次';
 
   // -------------------------------------------------------------------
   // 费用表头
@@ -207,6 +290,50 @@ class ExcelSchema {
       if (value.dbValue == text) return value;
     }
     return null;
+  }
+
+  static String cycleStatusLabel(CycleStatus value) => value.label;
+
+  /// 轮次状态互转：中文标签与库内文本（sold/completed/…）都认。
+  ///
+  /// 认不出返回 null，由导入端报错 —— 当成 sold 会把一条退货轮
+  /// 静默改成「已卖出」，利润直接算反。
+  static CycleStatus? cycleStatusFromLabel(String raw) {
+    final text = raw.trim();
+    if (text.isEmpty) return null;
+    for (final value in CycleStatus.values) {
+      if (value.label == text) return value;
+    }
+    for (final value in CycleStatus.values) {
+      if (value.dbValue == text) return value;
+    }
+    return null;
+  }
+
+  /// 「是否到账」这类布尔列写中文，人看表时不用猜 TRUE 是哪边。
+  static String boolLabel(bool value) => value ? '是' : '否';
+
+  /// 空串返回 null（调用方自己决定默认值）；认不出的词也返回 null，
+  /// 由调用方按「有值但认不出」报错，而不是默默当 false。
+  static bool? boolFromLabel(String raw) {
+    switch (raw.trim().toLowerCase()) {
+      case '':
+        return null;
+      case '是':
+      case 'true':
+      case '1':
+      case 'y':
+      case 'yes':
+        return true;
+      case '否':
+      case 'false':
+      case '0':
+      case 'n':
+      case 'no':
+        return false;
+      default:
+        return null;
+    }
   }
 
   static String sideLabel(ExpenseSide value) => value.label;

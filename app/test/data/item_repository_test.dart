@@ -204,14 +204,30 @@ void main() {
       expect((await row(id)).status, ItemStatus.sold);
     });
 
-    test('markReturned 清空卖出价与卖出日期', () async {
+    test('markReturned 保留成交信息并写入商品退款', () async {
       await repo.markSold(id, sellPriceCents: 180000);
-      await repo.markReturned(id);
+      await repo.markCompleted(id);
+      final before = await row(id);
+      await repo.markReturned(id, refundCents: 180000, note: '买家退货');
 
       final saved = await row(id);
       expect(saved.status, ItemStatus.returned);
-      expect(saved.sellPriceCents, isNull);
-      expect(saved.sellDate, isNull);
+      // 卖价与卖出日期不再清空：那笔成交发生过，退货是另一件事
+      expect(saved.sellPriceCents, 180000);
+      expect(saved.sellDate, before.sellDate);
+      expect(saved.refundCents, 180000);
+      expect(saved.refundReceived, isTrue);
+      expect(saved.returnNote, '买家退货');
+    });
+
+    test('未到账退货也可以退款（按自掏腰包计）', () async {
+      await repo.markSold(id, sellPriceCents: 180000);
+      await repo.markReturned(id, refundCents: 100);
+
+      final saved = await row(id);
+      expect(saved.status, ItemStatus.returned);
+      expect(saved.refundCents, 100);
+      expect(saved.refundReceived, isFalse);
     });
 
     test('markListed 置为已上架，仍在途', () async {
@@ -245,12 +261,29 @@ void main() {
       expect(await repo.load(id), isNull);
       expect((await row(id)).deletedAt, isNotNull);
     });
+
+    test('delete 同步给售后打墓碑', () async {
+      await repo.markSold(id, sellPriceCents: 180000);
+      await repo.markCompleted(id);
+      await repo.addAfterSale(
+        itemId: id,
+        kind: '维修',
+        amountCents: 100,
+        happenedAt: DateTime(2026, 3, 8),
+      );
+
+      await repo.delete(id);
+
+      final after = await db.select(db.afterSales).get();
+      expect(after, hasLength(1));
+      expect(after.single.deletedAt, isNotNull);
+    });
   });
 
   group('aggregate', () {
     test('默认是全库口径', () async {
       await repo.save(draft(category: '手机'), const []);
-      final sold = await repo.save(draft(status: ItemStatus.sold), const []);
+      final sold = await repo.save(draft(), const []);
       await repo.markSold(sold, sellPriceCents: 120000);
 
       final agg = await repo.aggregate();

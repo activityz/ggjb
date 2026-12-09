@@ -84,6 +84,13 @@ void main() {
     return null;
   }
 
+  num? numAt(List<Data?> row, int index) {
+    final cell = row[index]?.value;
+    if (cell is DoubleCellValue) return cell.value;
+    if (cell is IntCellValue) return cell.value;
+    return null;
+  }
+
   test('导出两张表，表头与 ExcelSchema 一致', () async {
     await putItem('i1');
     final bytes = await service.buildBytes();
@@ -193,5 +200,85 @@ void main() {
         .toList();
     expect(headers.first, '费用id');
     expect(expenses.rows[1].first?.value.toString(), 'e1');
+  });
+
+  test('导出三张表：商品 / 费用 / 售后，费用表不再带轮次', () async {
+    await putItem('i1', title: '退货机', status: ItemStatus.completed, sellCents: 500000);
+    final at = DateTime(2026, 1, 1, 12);
+    await db.into(db.afterSales).insert(
+      AfterSalesCompanion.insert(
+        id: 'a1',
+        itemId: 'i1',
+        kind: '维修',
+        amountCents: 20000,
+        happenedAt: DateTime(2026, 12, 6),
+        cycleId: const Value('c1'),
+        createdAt: at,
+        updatedAt: at,
+        deviceId: 'dev-test',
+      ),
+    );
+    await db.into(db.expenses).insert(
+      ExpensesCompanion.insert(
+        id: 'e1',
+        itemId: 'i1',
+        kind: ExpenseKind.sellFee,
+        side: ExpenseSide.sell,
+        amountCents: 1000,
+        cycleId: const Value('c2'),
+        createdAt: at,
+        updatedAt: at,
+        deviceId: 'dev-test',
+      ),
+    );
+
+    final bytes = await service.buildBytes();
+    final book = Excel.decodeBytes(bytes);
+    expect(
+      book.tables.keys,
+      containsAll([
+        ExcelSchema.sheetItems,
+        ExcelSchema.sheetExpenses,
+        ExcelSchema.sheetAfterSales,
+      ]),
+    );
+    expect(book.tables.keys, isNot(contains(ExcelSchema.sheetCycles)));
+
+    final afterSales = sheetOf(bytes, ExcelSchema.sheetAfterSales);
+    expect(
+      afterSales.rows.first.map((c) => c?.value.toString() ?? '').toList(),
+      ExcelSchema.afterSaleHeaders,
+    );
+    final a1 = afterSales.rows[1];
+    expect(a1[3]?.value.toString(), '维修');
+    expect(numAt(a1, 4), 200);
+
+    final expenses = sheetOf(bytes, ExcelSchema.sheetExpenses);
+    expect(
+      expenses.rows.first.map((c) => c?.value.toString() ?? '').toList(),
+      ExcelSchema.expenseHeaders,
+    );
+    expect(
+      ExcelSchema.expenseHeaders,
+      isNot(contains(ExcelSchema.cycleSeqRef)),
+    );
+  });
+
+  test('费用表不再写轮次列', () async {
+    await putItem('i1');
+    await putExpense('e1', 'i1', 4000);
+
+    final expenses = sheetOf(
+      await service.buildBytes(),
+      ExcelSchema.sheetExpenses,
+    );
+    expect(
+      expenses.rows.first.length,
+      ExcelSchema.expenseHeaders.length,
+    );
+    expect(
+      expenses.rows.first.map((c) => c?.value.toString() ?? '').toList(),
+      ExcelSchema.expenseHeaders,
+    );
   });
 }

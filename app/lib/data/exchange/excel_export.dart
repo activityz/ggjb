@@ -1,4 +1,4 @@
-/// 把整库导出成 Excel（两个 sheet：商品 / 费用明细）。
+/// 把整库导出成 Excel（商品 / 费用明细 / 售后 三张 sheet）。
 ///
 /// 一条纪律：**利润、总投入、费用合计、利润率这四列必须来自
 /// [ProfitLine]，不能在这里重算。** 否则哪天口径变了，Excel 里还是
@@ -54,6 +54,13 @@ class ExcelExportService {
     final expenses = await (_db.select(
       _db.expenses,
     )..where((t) => t.deletedAt.isNull())).get();
+    final afterSales = await (_db.select(_db.afterSales)
+          ..where((t) => t.deletedAt.isNull())
+          ..orderBy([
+            (t) => OrderingTerm.asc(t.itemId),
+            (t) => OrderingTerm.asc(t.happenedAt),
+          ]))
+        .get();
 
     final lines = <String, ProfitLine>{
       for (final line in await ItemDao(_db).allProfitLines()) line.itemId: line,
@@ -133,6 +140,12 @@ class ExcelExportService {
               ),
         _text(item.note),
         _text(item.lotId),
+        item.refundCents == 0 ? null : _money(item.refundCents),
+        item.refundCents == 0 && !item.refundReceived
+            ? null
+            : TextCellValue(ExcelSchema.boolLabel(item.refundReceived)),
+        _text(item.returnedAt == null ? null : _date.format(item.returnedAt!)),
+        _text(item.returnNote),
       ]);
     }
 
@@ -155,6 +168,25 @@ class ExcelExportService {
           expense.incurredAt == null ? null : _date.format(expense.incurredAt!),
         ),
         _text(expense.note),
+      ]);
+    }
+
+    // 售后：类型是文本快照（维修 / 赠送 / 其他），原样写。
+    excel.appendRow(
+      ExcelSchema.sheetAfterSales,
+      ExcelSchema.afterSaleHeaders
+          .map((h) => TextCellValue(h) as CellValue?)
+          .toList(),
+    );
+    for (final afterSale in afterSales) {
+      excel.appendRow(ExcelSchema.sheetAfterSales, <CellValue?>[
+        TextCellValue(afterSale.id),
+        TextCellValue(afterSale.itemId),
+        _text(titleOf[afterSale.itemId]),
+        TextCellValue(afterSale.kind),
+        _money(afterSale.amountCents),
+        TextCellValue(_date.format(afterSale.happenedAt)),
+        _text(afterSale.note),
       ]);
     }
 

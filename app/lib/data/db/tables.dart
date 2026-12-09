@@ -120,6 +120,24 @@ class Items extends Table {
   /// 商家保修到期日。与开始日一起构成给买家的承诺区间。
   DateTimeColumn get merchantWarrantyEnd => dateTime().nullable()();
 
+  // -------------------------------------------------------------------
+  // v10 新增列（商品级退货退款）。必须追加在最后，原因同上。
+  // 轮次模型退役：退款只记当前商品这一次，历史轮不再单独保留。
+  // -------------------------------------------------------------------
+
+  /// 当前这一次退货实际退出去的钱（分）。只有 returned 状态有意义。
+  IntColumn get refundCents => integer().withDefault(const Constant(0))();
+
+  /// 退货时钱是否到过账。
+  BoolColumn get refundReceived =>
+      boolean().withDefault(const Constant(false))();
+
+  /// 退货日期（只有 returned 状态有意义）。
+  DateTimeColumn get returnedAt => dateTime().nullable()();
+
+  /// 退货备注。
+  TextColumn get returnNote => text().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -142,6 +160,12 @@ class Expenses extends Table {
   DateTimeColumn get updatedAt => dateTime()();
   DateTimeColumn get deletedAt => dateTime().nullable()();
   TextColumn get deviceId => text()();
+
+  /// 所属成交轮次；null = 商品底价（买入侧费用 / 在库整备 / 迁移前历史费用）。
+  ///
+  /// 每笔费用必须能回答「这是第几轮花的钱」。为 null 不是「不知道」，
+  /// 而是一个明确归属：它计入商品底价，只在最终卖出/报废时结算。
+  TextColumn get cycleId => text().nullable()();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -275,6 +299,77 @@ class OperatingCosts extends Table {
   DateTimeColumn get updatedAt => dateTime()();
   DateTimeColumn get deletedAt => dateTime().nullable()();
   TextColumn get deviceId => text()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// 成交轮次：一件商品每卖一次一条。
+///
+/// 商品上的 `sell_price` / `sell_date` 只是**当前轮**的投影；历史轮次
+/// 全在这里。退货、报废、取消都只改本轮的 `status`，不覆盖上一轮。
+/// 费用的 `cycle_id` 指向这张表；为 null 的费用属于商品底价。
+class SaleCycles extends Table {
+  TextColumn get id => text()();
+
+  TextColumn get itemId =>
+      text().references(Items, #id, onDelete: KeyAction.cascade)();
+
+  /// 同一件商品内的序号：第 1 次卖出为 1，退货后再卖为 2。
+  IntColumn get seq => integer()();
+
+  TextColumn get status => text()
+      .map(const CycleStatusConverter())
+      .withDefault(const Constant('sold'))();
+
+  /// 本轮卖价 / 卖出日。退货轮也保留快照；报废轮为 null。
+  IntColumn get sellPriceCents => integer().nullable()();
+  DateTimeColumn get sellDate => dateTime().nullable()();
+
+  /// 退款（分）与退货时钱是否到过账。只有 returned 轮有意义。
+  IntColumn get refundCents => integer().withDefault(const Constant(0))();
+  BoolColumn get wasReceived =>
+      boolean().withDefault(const Constant(false))();
+
+  /// 结轮日期：退货日 / 报废日 / 取消日；completed 用卖出日兜底；sold 为 null。
+  DateTimeColumn get closedAt => dateTime().nullable()();
+
+  TextColumn get note => text().nullable()();
+
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get updatedAt => dateTime()();
+  DateTimeColumn get deletedAt => dateTime().nullable()();
+  TextColumn get deviceId => text()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// 售后成本：卖出之后的维修、赠送。
+///
+/// 与 `expenses`（跟单杂费）分开：费用是卖前成本，售后是卖后成本，
+/// 混在一张表里以后统计、导出都要加条件判断。
+class AfterSales extends Table {
+  TextColumn get id => text()();
+
+  TextColumn get itemId => text()();
+
+  /// 维修 / 赠送 / 其他，存文本快照。
+  TextColumn get kind => text()();
+
+  IntColumn get amountCents => integer()();
+
+  DateTimeColumn get happenedAt => dateTime()();
+
+  TextColumn get note => text().nullable()();
+
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get updatedAt => dateTime()();
+  DateTimeColumn get deletedAt => dateTime().nullable()();
+  TextColumn get deviceId => text()();
+
+  /// 所属成交轮次；null = 商品底价（在库 / 在架整备）。
+  TextColumn get cycleId => text().nullable()();
 
   @override
   Set<Column> get primaryKey => {id};

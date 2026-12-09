@@ -41,6 +41,10 @@ class ItemDraft {
     this.serial,
     this.merchantWarrantyStart,
     this.merchantWarrantyEnd,
+    this.refundCents = 0,
+    this.refundReceived = false,
+    this.returnedAt,
+    this.returnNote,
   });
 
   final String? id;
@@ -94,6 +98,12 @@ class ItemDraft {
   /// `merchantWarrantyError`），仓储层不替调用方收敛。
   final DateTime? merchantWarrantyStart;
   final DateTime? merchantWarrantyEnd;
+
+  /// 当前这一次退货的退款（v10 商品级；再卖/回库/报废清零）。
+  final int refundCents;
+  final bool refundReceived;
+  final DateTime? returnedAt;
+  final String? returnNote;
 }
 
 /// 草稿里的一条费用。
@@ -112,6 +122,52 @@ class ExpenseDraft {
   final ExpenseSide side;
   final int amountCents;
   final DateTime? incurredAt;
+  final String? note;
+}
+
+/// 一条成交轮次的草稿（Excel 导入 / 恢复用）。
+class CycleDraft {
+  const CycleDraft({
+    required this.id,
+    required this.seq,
+    required this.status,
+    this.sellPriceCents,
+    this.sellDate,
+    this.refundCents = 0,
+    this.wasReceived = false,
+    this.closedAt,
+    this.note,
+  });
+
+  final String id;
+
+  /// 同一件商品内的序号，从 1 开始。
+  final int seq;
+  final CycleStatus status;
+  final int? sellPriceCents;
+  final DateTime? sellDate;
+  final int refundCents;
+  final bool wasReceived;
+  final DateTime? closedAt;
+  final String? note;
+}
+
+/// 一条售后的草稿（Excel 导入 / 恢复用）。
+class AfterSaleDraft {
+  const AfterSaleDraft({
+    this.id,
+    required this.kind,
+    required this.amountCents,
+    required this.happenedAt,
+    this.note,
+  });
+
+  final String? id;
+
+  /// 维修 / 赠送 / 其他，文本快照。
+  final String kind;
+  final int amountCents;
+  final DateTime happenedAt;
   final String? note;
 }
 
@@ -151,6 +207,7 @@ class ItemRepository {
   );
 
   Future<ItemWithExpenses?> load(String id) => _items.load(id);
+
   /// 扫码定位：把扫到的原文变成一条可用记录。
   ///
   /// 格式不对直接判 malformed，不查库；格式对但库里没有（或已软删）
@@ -188,60 +245,7 @@ class ItemRepository {
     final id = draft.id ?? _uuid.v4();
 
     await _db.transaction(() async {
-      final companion = ItemsCompanion(
-        id: Value(id),
-        title: Value(draft.title),
-        category: Value(draft.category),
-        brand: Value(draft.brand),
-        model: Value(draft.model),
-        storage: Value(draft.storage),
-        color: Value(draft.color),
-        conditionBought: Value(draft.conditionBought),
-        conditionSold: Value(draft.conditionSold),
-        status: Value(draft.status),
-        sourcePlatform: Value(draft.sourcePlatform),
-        buyDate: Value(draft.buyDate),
-        buyPriceCents: Value(draft.buyPriceCents),
-        sellDate: Value(draft.sellDate),
-        sellPriceCents: Value(draft.sellPriceCents),
-        sellPlatform: Value(draft.sellPlatform),
-        lotId: Value(draft.lotId),
-        note: Value(draft.note),
-        batteryHealth: Value(draft.batteryHealth),
-        listPriceCents: Value(draft.listPriceCents),
-        tradeInCents: Value(draft.tradeInCents),
-        warrantyStatus: Value(draft.warrantyStatus),
-        warrantyStart: Value(draft.warrantyStart),
-        warrantyEnd: Value(draft.warrantyEnd),
-        serial: Value(draft.serial),
-        merchantWarrantyStart: Value(draft.merchantWarrantyStart),
-        merchantWarrantyEnd: Value(draft.merchantWarrantyEnd),
-        createdAt: Value(now),
-        updatedAt: Value(now),
-        deviceId: Value(_deviceId),
-      );
-
-      // id 非空不等于「编辑」：导表时 parse 会给新行分配 uuid，编辑页也可能
-      // 带着一个已被清空的 id 进来。只认 draft.id 会把它们全当成编辑，
-      // update 0 行后仍然报成功，用户看到「已写入 1 件」但列表里空空如也。
-      final existing = draft.id == null ? null : await _items.findById(id);
-      if (existing == null) {
-        await _items.insertItem(companion);
-      } else {
-        // 编辑不覆盖 createdAt / deviceId（deviceId 记录最初创建者）。
-        //
-        // deletedAt 必须显式清空：导入一份「自己导出过的表」时，id 往往
-        // 正好命中本地已软删的行。只 update 不清墓碑，数据确实写进了库，
-        // 但列表按 deleted_at 过滤，用户看到「已写入 N 件」却什么都没有——
-        // 这就是「导入提示成功、实际没导入」的来源。
-        await (_db.update(_db.items)..where((t) => t.id.equals(id))).write(
-          companion.copyWith(
-            createdAt: const Value.absent(),
-            deviceId: const Value.absent(),
-            deletedAt: const Value(null),
-          ),
-        );
-      }
+      await _writeItem(id, draft, now);
 
       // 费用按「全量替换」处理。
       //
@@ -313,6 +317,219 @@ class ItemRepository {
     return id;
   }
 
+  /// 商品行的 upsert。save / restoreItem 共用，避免两条写入路径慢慢漂移。
+  ///
+  /// id 非空不等于「编辑」：导表时 parse 会给新行分配 uuid，编辑页也可能
+  /// 带着一个已被清空的 id 进来。只认 draft.id 会把它们全当成编辑，
+  /// update 0 行后仍然报成功，用户看到「已写入 1 件」但列表里空空如也。
+  Future<void> _writeItem(String id, ItemDraft draft, DateTime now) async {
+    final companion = ItemsCompanion(
+      id: Value(id),
+      title: Value(draft.title),
+      category: Value(draft.category),
+      brand: Value(draft.brand),
+      model: Value(draft.model),
+      storage: Value(draft.storage),
+      color: Value(draft.color),
+      conditionBought: Value(draft.conditionBought),
+      conditionSold: Value(draft.conditionSold),
+      status: Value(draft.status),
+      sourcePlatform: Value(draft.sourcePlatform),
+      buyDate: Value(draft.buyDate),
+      buyPriceCents: Value(draft.buyPriceCents),
+      sellDate: Value(draft.sellDate),
+      sellPriceCents: Value(draft.sellPriceCents),
+      sellPlatform: Value(draft.sellPlatform),
+      lotId: Value(draft.lotId),
+      note: Value(draft.note),
+      batteryHealth: Value(draft.batteryHealth),
+      listPriceCents: Value(draft.listPriceCents),
+      tradeInCents: Value(draft.tradeInCents),
+      warrantyStatus: Value(draft.warrantyStatus),
+      warrantyStart: Value(draft.warrantyStart),
+      warrantyEnd: Value(draft.warrantyEnd),
+      serial: Value(draft.serial),
+      merchantWarrantyStart: Value(draft.merchantWarrantyStart),
+      merchantWarrantyEnd: Value(draft.merchantWarrantyEnd),
+      refundCents: Value(draft.refundCents),
+      refundReceived: Value(draft.refundReceived),
+      returnedAt: Value(draft.returnedAt),
+      returnNote: Value(draft.returnNote),
+      createdAt: Value(now),
+      updatedAt: Value(now),
+      deviceId: Value(_deviceId),
+    );
+
+    final existing = draft.id == null ? null : await _items.findById(id);
+    if (existing == null) {
+      await _items.insertItem(companion);
+    } else {
+      // 编辑不覆盖 createdAt / deviceId（deviceId 记录最初创建者）。
+      //
+      // deletedAt 必须显式清空：导入一份「自己导出过的表」时，id 往往
+      // 正好命中本地已软删的行。只 update 不清墓碑，数据确实写进了库，
+      // 但列表按 deleted_at 过滤，用户看到「已写入 N 件」却什么都没有——
+      // 这就是「导入提示成功、实际没导入」的来源。
+      await (_db.update(_db.items)..where((t) => t.id.equals(id))).write(
+        companion.copyWith(
+          createdAt: const Value.absent(),
+          deviceId: const Value.absent(),
+          deletedAt: const Value(null),
+        ),
+      );
+    }
+  }
+
+  /// 恢复一件商品的全部账：商品 → 轮次 → 费用 / 售后，一个事务。
+  ///
+  /// 与 [save] 的差别：
+  /// - **不调 `_ensureCycleId`**。轮次以表里的为准，状态不再反推轮次，
+  ///   否则「已到账 + 一条退货轮 + 一条已到账轮」会被补出第三轮。
+  /// - 费用 / 售后按**序号**找回轮次 id，写完给表里没有的旧行打墓碑
+  ///   （全量替换语义，重复导入同一份表不会累积重复行）。
+  /// - 轮次只 upsert，不墓碑表里没有的轮次：轮次是历史成交，
+  ///   误删一条就是一笔账消失；多出来的旧轮次宁可留着。
+  Future<String> restoreItem(
+    ItemDraft draft, {
+    required List<CycleDraft> cycles,
+    required List<ExpenseDraft> expenses,
+    required List<AfterSaleDraft> afterSales,
+  }) async {
+    final now = DateTime.now();
+    final id = draft.id ?? _uuid.v4();
+
+    await _db.transaction(() async {
+      await _writeItem(id, draft, now);
+
+      // v10：旧「成交轮次」文件没有商品退款列，用最新一条 returned 轮回填，
+      // 否则导进来的退货商品会变成「退款 0」。
+      final latestReturn = cycles
+          .where((c) => c.status == CycleStatus.returned)
+          .fold<CycleDraft?>(
+            null,
+            (a, b) => a == null || b.seq > a.seq ? b : a,
+          );
+      if (draft.status == ItemStatus.returned &&
+          draft.refundCents == 0 &&
+          latestReturn != null) {
+        await (_db.update(_db.items)..where((t) => t.id.equals(id))).write(
+          ItemsCompanion(
+            refundCents: Value(latestReturn.refundCents),
+            refundReceived: Value(latestReturn.wasReceived),
+            returnedAt: Value(latestReturn.closedAt),
+            returnNote: Value(latestReturn.note),
+            updatedAt: Value(now),
+          ),
+        );
+      }
+
+      // 费用：全量替换。不在表里的旧行打墓碑（保留墓碑给同步），
+      // 在表里的行有 id 就复活 + 覆盖，没 id 才插新行。
+      final keepExpenseIds = <String>{
+        for (final e in expenses)
+          if (e.id != null) e.id!,
+      };
+      final staleExpenses = _db.update(_db.expenses)
+        ..where((t) => t.itemId.equals(id));
+      if (keepExpenseIds.isNotEmpty) {
+        staleExpenses.where((t) => t.id.isNotIn(keepExpenseIds));
+      }
+      await staleExpenses.write(
+        ExpensesCompanion(deletedAt: Value(now), updatedAt: Value(now)),
+      );
+
+      for (final e in expenses) {
+        final expenseId = e.id ?? _uuid.v4();
+        final exists = await (_db.select(
+          _db.expenses,
+        )..where((t) => t.id.equals(expenseId))).getSingleOrNull();
+        if (exists == null) {
+          await _items.insertExpense(
+            ExpensesCompanion(
+              id: Value(expenseId),
+              itemId: Value(id),
+              kind: Value(e.kind),
+              side: Value(e.side),
+              amountCents: Value(e.amountCents),
+              incurredAt: Value(e.incurredAt),
+              note: Value(e.note),
+              createdAt: Value(now),
+              updatedAt: Value(now),
+              deviceId: Value(_deviceId),
+            ),
+          );
+        } else {
+          await (_db.update(
+            _db.expenses,
+          )..where((t) => t.id.equals(expenseId))).write(
+            ExpensesCompanion(
+              itemId: Value(id),
+              kind: Value(e.kind),
+              side: Value(e.side),
+              amountCents: Value(e.amountCents),
+              incurredAt: Value(e.incurredAt),
+              note: Value(e.note),
+              deletedAt: const Value(null),
+              updatedAt: Value(now),
+            ),
+          );
+        }
+      }
+
+      // 售后：同上，全量替换。
+      final keepAfterSaleIds = <String>{
+        for (final a in afterSales)
+          if (a.id != null) a.id!,
+      };
+      final staleAfterSales = _db.update(_db.afterSales)
+        ..where((t) => t.itemId.equals(id));
+      if (keepAfterSaleIds.isNotEmpty) {
+        staleAfterSales.where((t) => t.id.isNotIn(keepAfterSaleIds));
+      }
+      await staleAfterSales.write(
+        AfterSalesCompanion(deletedAt: Value(now), updatedAt: Value(now)),
+      );
+
+      for (final a in afterSales) {
+        final afterSaleId = a.id ?? _uuid.v4();
+        final exists = await (_db.select(
+          _db.afterSales,
+        )..where((t) => t.id.equals(afterSaleId))).getSingleOrNull();
+        if (exists == null) {
+          await _db.into(_db.afterSales).insert(
+            AfterSalesCompanion.insert(
+              id: afterSaleId,
+              itemId: id,
+              kind: a.kind,
+              amountCents: a.amountCents,
+              happenedAt: a.happenedAt,
+              note: Value(a.note),
+              createdAt: now,
+              updatedAt: now,
+              deviceId: _deviceId,
+            ),
+          );
+        } else {
+          await (_db.update(
+            _db.afterSales,
+          )..where((t) => t.id.equals(afterSaleId))).write(
+            AfterSalesCompanion(
+              itemId: Value(id),
+              kind: Value(a.kind),
+              amountCents: Value(a.amountCents),
+              happenedAt: Value(a.happenedAt),
+              note: Value(a.note),
+              deletedAt: const Value(null),
+              updatedAt: Value(now),
+            ),
+          );
+        }
+      }
+    });
+
+    return id;
+  }
+
   /// 标记为已售出。
   ///
   /// [listPriceCents] / [tradeInCents] 是置换留痕（挂牌价、旧机抵扣），
@@ -330,6 +547,11 @@ class ItemRepository {
     DateTime? merchantWarrantyEnd,
   }) async {
     final now = DateTime.now();
+    final item = await _items.findById(itemId);
+    if (item == null) throw StateError('商品不存在：$itemId');
+    if (item.status != ItemStatus.inStock && item.status != ItemStatus.listed) {
+      throw StateError('只有在库/已上架的商品能标记卖出');
+    }
     await (_db.update(_db.items)..where((t) => t.id.equals(itemId))).write(
       ItemsCompanion(
         status: const Value(ItemStatus.sold),
@@ -341,6 +563,10 @@ class ItemRepository {
         tradeInCents: Value(tradeInCents),
         merchantWarrantyStart: Value(merchantWarrantyStart),
         merchantWarrantyEnd: Value(merchantWarrantyEnd),
+        refundCents: const Value(0),
+        refundReceived: const Value(false),
+        returnedAt: const Value(null),
+        returnNote: const Value(null),
         updatedAt: Value(now),
       ),
     );
@@ -370,6 +596,11 @@ class ItemRepository {
   /// 唯一的变化是这单不再计入「待收货款」。
   Future<void> markCompleted(String itemId) async {
     final now = DateTime.now();
+    final item = await _items.findById(itemId);
+    if (item == null) throw StateError('商品不存在：$itemId');
+    if (item.status != ItemStatus.sold) {
+      throw StateError('只有「已卖出」的商品能标记到账');
+    }
     await (_db.update(_db.items)..where((t) => t.id.equals(itemId))).write(
       ItemsCompanion(
         status: const Value(ItemStatus.completed),
@@ -381,6 +612,11 @@ class ItemRepository {
   /// 从「已到账」退回「已卖出」：钱其实没到，或者点错了。
   Future<void> unmarkCompleted(String itemId) async {
     final now = DateTime.now();
+    final item = await _items.findById(itemId);
+    if (item == null) throw StateError('商品不存在：$itemId');
+    if (item.status != ItemStatus.completed) {
+      throw StateError('只有「已到账」的商品能退回已卖出');
+    }
     await (_db.update(_db.items)..where((t) => t.id.equals(itemId))).write(
       ItemsCompanion(
         status: const Value(ItemStatus.sold),
@@ -389,14 +625,80 @@ class ItemRepository {
     );
   }
 
-  /// 退货：清空卖出价与卖出日期，状态置为 returned（卖出侧费用保留，计入亏损）。
-  Future<void> markReturned(String itemId) async {
+  /// 退货：写一条退款记录，状态置 returned。
+  ///
+  /// **不再清空卖价与卖出日期** —— 那笔成交发生过，退款是另一件事；
+  /// 利润按 `(卖价 − 退款) − 成本` 算，退全款时退化为原来的「全额计亏」。
+  Future<void> markReturned(
+    String itemId, {
+    required int refundCents,
+    String? note,
+    bool markReceived = false,
+  }) async {
     final now = DateTime.now();
+    final item = await _items.findById(itemId);
+    if (item == null) throw StateError('商品不存在：$itemId');
+    if (item.status != ItemStatus.sold && item.status != ItemStatus.completed) {
+      throw StateError('只有「已卖出」或「已到账」的商品能退货');
+    }
+    final received = item.status == ItemStatus.completed || markReceived;
+    final sellPrice = item.sellPriceCents ?? 0;
+    if (refundCents < 0 || refundCents > sellPrice) {
+      throw ArgumentError('退款金额必须在 0 与原卖价之间');
+    }
+
     await (_db.update(_db.items)..where((t) => t.id.equals(itemId))).write(
       ItemsCompanion(
         status: const Value(ItemStatus.returned),
-        sellPriceCents: const Value(null),
-        sellDate: const Value(null),
+        refundCents: Value(refundCents),
+        refundReceived: Value(received),
+        returnedAt: Value(now),
+        returnNote: Value(note),
+        updatedAt: Value(now),
+      ),
+    );
+  }
+
+  /// 记一笔售后（维修 / 赠送 / 其他）。
+  ///
+  /// v10 起售后只挂商品，不再挂轮次。
+  Future<String> addAfterSale({
+    required String itemId,
+    required String kind,
+    required int amountCents,
+    required DateTime happenedAt,
+    String? note,
+  }) async {
+    final now = DateTime.now();
+    final id = _uuid.v4();
+    await _db.into(_db.afterSales).insert(
+      AfterSalesCompanion.insert(
+        id: id,
+        itemId: itemId,
+        kind: kind,
+        amountCents: amountCents,
+        happenedAt: happenedAt,
+        note: Value(note),
+        createdAt: now,
+        updatedAt: now,
+        deviceId: _deviceId,
+      ),
+    );
+    return id;
+  }
+
+  Future<List<AfterSale>> afterSalesOf(String itemId) =>
+      (_db.select(_db.afterSales)
+            ..where((t) => t.itemId.equals(itemId) & t.deletedAt.isNull())
+            ..orderBy([(t) => OrderingTerm.desc(t.happenedAt)]))
+          .get();
+
+  /// 软删一条售后，保留墓碑给同步。
+  Future<void> deleteAfterSale(String id) async {
+    final now = DateTime.now();
+    await (_db.update(_db.afterSales)..where((t) => t.id.equals(id))).write(
+      AfterSalesCompanion(
+        deletedAt: Value(now),
         updatedAt: Value(now),
       ),
     );
@@ -413,26 +715,56 @@ class ItemRepository {
     );
   }
 
-  /// 报废。
+  /// 报废：货没了，底价在本轮结算。
+  ///
+  /// - 已卖出：把当前轮置 scrapped（成交没收到钱，收入按 0）。
+  /// - 已退货 / 在库 / 已上架：新开一条 scrapped 轮，底价记在它身上。
   Future<void> markScrapped(String itemId) async {
     final now = DateTime.now();
+    final item = await _items.findById(itemId);
+    if (item == null) throw StateError('商品不存在：$itemId');
+    if (item.status == ItemStatus.completed) {
+      throw StateError('已到账商品不能报废');
+    }
+    if (item.status == ItemStatus.scrapped) return;
+
     await (_db.update(_db.items)..where((t) => t.id.equals(itemId))).write(
       ItemsCompanion(
         status: const Value(ItemStatus.scrapped),
         sellPriceCents: const Value(null),
+        sellDate: const Value(null),
+        refundCents: const Value(0),
+        refundReceived: const Value(false),
+        returnedAt: const Value(null),
+        returnNote: const Value(null),
         updatedAt: Value(now),
       ),
     );
   }
 
   /// 重新上架（退货后再卖、报废后悔了都走这里）。
+  ///
+  /// - 已卖出：本轮没成交，结为 `cancelled`，本轮费用仍算损失。
+  /// - 已报废：软删报废轮，底价回到在途。
+  /// - 已退货：退货轮保留，商品直接回在库。
   Future<void> backToStock(String itemId) async {
     final now = DateTime.now();
+    final item = await _items.findById(itemId);
+    if (item == null) throw StateError('商品不存在：$itemId');
+    if (item.status == ItemStatus.completed) {
+      throw StateError('已到账商品不能直接回库，请先退货');
+    }
+    if (item.status == ItemStatus.inStock) return;
+
     await (_db.update(_db.items)..where((t) => t.id.equals(itemId))).write(
       ItemsCompanion(
         status: const Value(ItemStatus.inStock),
         sellPriceCents: const Value(null),
         sellDate: const Value(null),
+        refundCents: const Value(0),
+        refundReceived: const Value(false),
+        returnedAt: const Value(null),
+        returnNote: const Value(null),
         updatedAt: Value(now),
       ),
     );

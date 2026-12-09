@@ -70,6 +70,7 @@ void main() {
   }
 
   Future<void> seedFour() async {
+    final at = DateTime(2026, 1, 1, 12);
     await put('win', status: ItemStatus.completed, buy: 1000, sell: 1500);
     await put(
       'cheap',
@@ -79,6 +80,43 @@ void main() {
       sellDate: DateTime(2026, 2, 1),
     );
     await put('ret', status: ItemStatus.returned, buy: 700);
+    await (db.update(db.items)..where((t) => t.id.equals('ret'))).write(
+      ItemsCompanion(
+        sellPriceCents: const Value(700),
+        refundCents: const Value(100),
+        refundReceived: const Value(false),
+        returnedAt: Value(at),
+      ),
+    );
+    // 退货轮：全退 + 本轮运费 100 → 单笔利润 −100，仍应算亏损。
+    await db.into(db.saleCycles).insert(
+      SaleCyclesCompanion.insert(
+        id: 'ret-c1',
+        itemId: 'ret',
+        seq: 1,
+        status: const Value(CycleStatus.returned),
+        sellPriceCents: const Value(700),
+        refundCents: const Value(100),
+        wasReceived: const Value(false),
+        closedAt: Value(at),
+        createdAt: at,
+        updatedAt: at,
+        deviceId: 'dev-test',
+      ),
+    );
+    await db.into(db.expenses).insert(
+      ExpensesCompanion.insert(
+        id: 'ret-e1',
+        itemId: 'ret',
+        kind: ExpenseKind.shipping,
+        side: ExpenseSide.sell,
+        amountCents: 100,
+        cycleId: const Value('ret-c1'),
+        createdAt: at,
+        updatedAt: at,
+        deviceId: 'dev-test',
+      ),
+    );
     await put('stock', status: ItemStatus.inStock, buy: 900);
   }
 

@@ -49,8 +49,9 @@ void main() {
     );
   }
 
-  /// 贱卖亏 400 + 退货亏 300，外加一单赚 500 与一件在库。
+  /// 贱卖亏 400 + 退货轮运费亏 300，外加一单赚 500 与一件在库。
   Future<void> seedMixed() async {
+    final at = DateTime(2026, 1, 1, 12);
     await seed(
       'cheap',
       title: '贱卖机',
@@ -59,6 +60,43 @@ void main() {
       sell: 60000,
     );
     await seed('ret', title: '退货机', status: ItemStatus.returned, buy: 30000);
+    await (db.update(db.items)..where((t) => t.id.equals('ret'))).write(
+      ItemsCompanion(
+        sellPriceCents: const Value(30000),
+        refundCents: const Value(30000),
+        refundReceived: const Value(false),
+        returnedAt: Value(at),
+      ),
+    );
+    // 退货轮：全退 + 本轮运费 300 → 单笔亏 300，永久留在账上。
+    await db.into(db.saleCycles).insert(
+      SaleCyclesCompanion.insert(
+        id: 'ret-c1',
+        itemId: 'ret',
+        seq: 1,
+        status: const Value(CycleStatus.returned),
+        sellPriceCents: const Value(30000),
+        refundCents: const Value(30000),
+        wasReceived: const Value(false),
+        closedAt: Value(at),
+        createdAt: at,
+        updatedAt: at,
+        deviceId: 'dev-test',
+      ),
+    );
+    await db.into(db.expenses).insert(
+      ExpensesCompanion.insert(
+        id: 'ret-e1',
+        itemId: 'ret',
+        kind: ExpenseKind.shipping,
+        side: ExpenseSide.sell,
+        amountCents: 30000,
+        cycleId: const Value('ret-c1'),
+        createdAt: at,
+        updatedAt: at,
+        deviceId: 'dev-test',
+      ),
+    );
     await seed(
       'win',
       title: '赚钱机',
@@ -139,11 +177,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1));
   });
 
-  /// 五张卡都要能用手指点开明细。这条曾经全挂：卡里的 GlassCard
+  /// 剩下的卡（含在途占用大卡）都要能用手指点开明细。这条曾经全挂：卡里的 GlassCard
   /// 自带手势层，抢走竞技场，外层 onTap 永远收不到点击。
-  testWidgets('看板五张卡都能点开明细', (tester) async {
+  testWidgets('看板剩下的卡都能点开明细', (tester) async {
     await seedMixed();
-    const titles = ['已到手利润', '未到手利润', '待收货款', '了结亏损', '在途占用'];
+    const titles = ['了结亏损', '在途占用'];
 
     for (final title in titles) {
       await pumpDashboard(tester);

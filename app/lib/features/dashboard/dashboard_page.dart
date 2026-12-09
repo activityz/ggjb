@@ -6,7 +6,6 @@ import '../../app/palette.dart';
 import '../../app/providers.dart';
 import '../../app/theme.dart';
 import '../../data/dao/stat_dao.dart';
-import '../../domain/date_period.dart';
 import '../../domain/enums.dart';
 import '../../domain/money.dart';
 import '../../domain/profit.dart';
@@ -16,8 +15,10 @@ import '../../ui/particles.dart';
 import '../../ui/rolling_number.dart';
 import '../../ui/shimmer.dart';
 import '../../ui/tap_scale.dart';
+import '../books/book_ui.dart';
+import '../item_edit/item_open.dart';
 import '../item_list/item_list_page.dart';
-import '../operating/operating_cost_page.dart';
+import '../refunds/refund_pages.dart';
 
 /// 看板上的数字／胶囊点开时用的跳转：带上标题和筛选口径，push 一页明细。
 typedef _OpenItems = void Function(
@@ -51,152 +52,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
   /// 筛选条件只在本地 state 里，不落库：它是「现在想怎么看」，不是一台
   /// 设备上的长期设定。
   Future<void> _pickFilter() async {
-    var field = _filter.dateField;
-    var range = _filter.range;
-    final now = DateTime.now();
-
-    final applied = await showModalBottomSheet<DashboardFilter>(
-      context: context,
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) {
-          return SafeArea(
-            child: SingleChildScrollView(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      '看哪段时间？',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '只看这段时间卖出去或买进来的单子。不选就是全部账。',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Theme.of(ctx).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        for (final f in DateField.values)
-                          ChoiceChip(
-                            label: Text(f.label),
-                            selected: field == f,
-                            onSelected: (_) => setLocal(() => field = f),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        ActionChip(
-                          label: const Text('全部时间'),
-                          onPressed: () =>
-                              setLocal(() => range = DateRange.all),
-                        ),
-                        ActionChip(
-                          label: const Text('本月'),
-                          onPressed: () =>
-                              setLocal(() => range = DateRange.thisMonth(now)),
-                        ),
-                        ActionChip(
-                          label: const Text('上月'),
-                          onPressed: () =>
-                              setLocal(() => range = DateRange.lastMonth(now)),
-                        ),
-                        ActionChip(
-                          label: const Text('最近 7 天'),
-                          onPressed: () => setLocal(
-                            () => range = DateRange.lastDays(now, 7),
-                          ),
-                        ),
-                        ActionChip(
-                          label: const Text('今年'),
-                          onPressed: () =>
-                              setLocal(() => range = DateRange.thisYear(now)),
-                        ),
-                        ActionChip(
-                          avatar: const Icon(Icons.date_range, size: 16),
-                          label: const Text('自定义…'),
-                          onPressed: () async {
-                            final start = range.from ?? now;
-                            final end = range.to ?? now;
-                            final picked = await showDateRangePicker(
-                              context: ctx,
-                              firstDate: DateTime(2000),
-                              lastDate: DateTime(2100),
-                              initialDateRange: end.isBefore(start)
-                                  ? null
-                                  : DateTimeRange(start: start, end: end),
-                              helpText: '选一段时间（含首尾两天）',
-                              saveText: '就这段',
-                            );
-                            if (picked == null) return;
-                            setLocal(
-                              () => range = DateRange(
-                                from: picked.start,
-                                to: picked.end,
-                              ),
-                            );
-                          },
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      '当前：${field.label} · ${range.label}',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Theme.of(ctx).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed: () => Navigator.of(
-                              ctx,
-                            ).pop(const DashboardFilter()),
-                            child: const Text('重置'),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: FilledButton(
-                            onPressed: () => Navigator.of(ctx).pop(
-                              DashboardFilter(
-                                dateField: field,
-                                range: range,
-                              ),
-                            ),
-                            child: const Text('应用'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        },
-      ),
-    );
+    final applied = await showBookFilterSheet(context, _filter);
     if (applied == null || !mounted) return;
     setState(() => _filter = applied);
   }
@@ -230,11 +86,37 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
     );
   }
 
+  /// 「全部明细」：不带状态筛选，只带当前时间段。
+  void _openAllItems() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: const Text('全部明细')),
+          body: ItemListPage(
+            initialFilter: ItemFilter(
+              dateField: _filter.range.isEmpty ? null : _filter.dateField,
+              range: _filter.range,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final async = ref.watch(profitSummaryProvider(_filter));
 
     return Scaffold(
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () async {
+          final saved = await openItemEditor(context);
+          if (!mounted || !saved) return;
+          ref.invalidate(profitSummaryProvider);
+        },
+        icon: const Icon(Icons.add),
+        label: const Text('记一笔'),
+      ),
       body: Stack(
         children: [
           // 页面底渐变 + 常驻粒子：粒子只在看板出现，别的页不铺，
@@ -265,6 +147,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                   filter: _filter,
                   onFilterTap: _pickFilter,
                   onOpenItems: _openItems,
+                  onOpenAll: _openAllItems,
                 );
               },
             ),
@@ -292,7 +175,7 @@ class _EmptyDashboard extends StatelessWidget {
             Text('还没有记录', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
             Text(
-              '去「明细」页添加第一件商品，填上买入价，卖出后这里就会出现盈亏。',
+              '点右下角「记一笔」添加第一件商品，填上买入价，卖出后这里就会出现盈亏。',
               textAlign: TextAlign.center,
               style: TextStyle(color: scheme.onSurfaceVariant),
             ),
@@ -309,6 +192,7 @@ class _DashboardBody extends StatelessWidget {
     required this.filter,
     required this.onFilterTap,
     required this.onOpenItems,
+    required this.onOpenAll,
   });
 
   final ProfitAggregate aggregate;
@@ -318,6 +202,9 @@ class _DashboardBody extends StatelessWidget {
   /// 数字点开看明细。由页面 state 提供，body 只负责把口径传下去。
   final _OpenItems onOpenItems;
 
+  /// 「全部明细」入口：不带状态筛选地打开列表页。
+  final VoidCallback onOpenAll;
+
   @override
   Widget build(BuildContext context) {
     final summary = aggregate.summary;
@@ -326,7 +213,7 @@ class _DashboardBody extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        _FilterBar(filter: filter, onTap: onFilterTap),
+        BookFilterBar(filter: filter, onTap: onFilterTap),
         const SizedBox(height: 12),
         _HeroCard(aggregate: aggregate, onOpenItems: onOpenItems)
             .animate()
@@ -337,43 +224,59 @@ class _DashboardBody extends StatelessWidget {
               curve: Curves.easeOutCubic,
             ),
         const SizedBox(height: 6),
-        _OperatingCostLine(filter: filter),
-        const SizedBox(height: 16),
-        _SectionLabel('分成几块，不混算'),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton.icon(
+            onPressed: onOpenAll,
+            icon: const Icon(Icons.list_alt_outlined, size: 16),
+            label: const Text('全部明细'),
+          ),
+        ),
+        const SizedBox(height: 8),
+        _SectionLabel('账本与占用'),
         const SizedBox(height: 8),
         LayoutBuilder(
           builder: (context, c) {
-            // 总利润已经在上面那张大卡里，这里不再重复一张。
             final cards = [
               _MetricCard(
-                title: '已到手利润',
-                value: Money(summary.settledProfitCents).toYuanString(),
-                hint: '${summary.soldCount} 单已卖出',
+                title: '已到账',
+                value: Money(aggregate.receivedProfitCents).toYuanString(),
+                hint: '${summary.completedCount} 单已到账',
                 color: context.palette.profit,
                 icon: Icons.account_balance_wallet_outlined,
-                footnote: '钱真的收到手才算这里，一般是你把状态改成「已完成」之后；'
-                    '亏钱的单不在这里，看「了结亏损」',
-                onTap: () =>
-                    onOpenItems('已到手利润', status: ItemStatus.completed),
+                details: [
+                  (
+                    '已收货款',
+                    Money(aggregate.receivedProceedsCents).toYuanString(),
+                  ),
+                  (
+                    '手机成本',
+                    Money(aggregate.receivedBuyCostCents).toYuanString(),
+                  ),
+                  ('总杂费', Money(aggregate.receivedExpenseCents).toYuanString()),
+                ],
+                footnote: '钱真的到手才算；亏钱的单也已经扣在毛利里',
+                onTap: () => onOpenItems('已到账', status: ItemStatus.completed),
               ),
               _MetricCard(
-                title: '未到手利润',
-                value: Money(summary.unsettledProfitCents).toYuanString(),
+                title: '待到账',
+                value: Money(aggregate.pendingProfitCents).toYuanString(),
                 hint: '${summary.receivableCount} 单钱还没到',
                 color: context.palette.receivable,
                 icon: Icons.hourglass_bottom,
-                footnote: '货已经卖了、钱还在买家或平台手里。每单多少是按成交价算出来的，不是估的；'
-                    '亏钱的单不在这里，看「了结亏损」',
-                onTap: () => onOpenItems('未到手利润', status: ItemStatus.sold),
-              ),
-              _MetricCard(
-                title: '待收货款',
-                value: Money(summary.pendingReceivableCents).toYuanString(),
-                hint: '${summary.receivableCount} 单钱还没到',
-                color: context.palette.receivable,
-                icon: Icons.schedule,
-                footnote: '买家和平台还欠你的货款。是欠款不是利润，对应的利润已经算在「未到手利润」里了',
-                onTap: () => onOpenItems('待收货款', status: ItemStatus.sold),
+                details: [
+                  (
+                    '待收货款',
+                    Money(aggregate.pendingProceedsCents).toYuanString(),
+                  ),
+                  (
+                    '手机成本',
+                    Money(aggregate.pendingBuyCostCents).toYuanString(),
+                  ),
+                  ('总杂费', Money(aggregate.pendingExpenseCents).toYuanString()),
+                ],
+                footnote: '货已卖出、钱还在路上；亏钱的单也在这里',
+                onTap: () => onOpenItems('待到账', status: ItemStatus.sold),
               ),
               _MetricCard(
                 title: '了结亏损',
@@ -381,19 +284,81 @@ class _DashboardBody extends StatelessWidget {
                 hint: '${summary.lossCount} 单亏钱',
                 color: context.palette.loss,
                 icon: Icons.trending_down,
-                footnote: '贱卖的差价损失，加上退货/报废按「买入价 + 费用」全额计的亏',
+                footnote: '只算负的单：贱卖、退货净退款为负、报废、取消成交。'
+                    '这些负值已经算进上面的卡，这里只是拆开看是哪几单，不要重复相加',
                 onTap: () => onOpenItems('了结亏损', onlyLoss: true),
               ),
               _MetricCard(
                 title: '在途占用',
                 value: Money(summary.capitalOccupiedCents).toYuanString(),
-                hint: '${summary.activeCount} 件未卖出',
+                hint: '${summary.activeCount} 件未卖出（含退货待处理）',
                 color: context.palette.warning,
                 icon: Icons.savings_outlined,
                 footnote: '压在手上的钱，不是亏损，卖掉才能变成利润',
                 onTap: () => onOpenItems(
                   '在途占用',
-                  statuses: const {ItemStatus.inStock, ItemStatus.listed},
+                  statuses: const {
+                    ItemStatus.inStock,
+                    ItemStatus.listed,
+                    ItemStatus.returned,
+                  },
+                ),
+              ),
+              _MetricCard(
+                title: '退货退款',
+                value: Money(aggregate.returnProfitCents).toYuanString(),
+                hint:
+                    '${aggregate.returnCount} 单 · 退款 '
+                    '${Money(aggregate.refundTotalCents).toYuanString()}',
+                color: aggregate.returnProfitCents < 0
+                    ? context.palette.loss
+                    : context.palette.profit,
+                icon: Icons.assignment_return_outlined,
+                details: [
+                  (
+                    '退款合计',
+                    Money(-aggregate.refundTotalCents).toYuanString(),
+                  ),
+                  (
+                    '原收款',
+                    Money(aggregate.refundedProceedsCents).toYuanString(),
+                  ),
+                  (
+                    '净留存',
+                    Money(
+                      aggregate.refundedProceedsCents -
+                          aggregate.refundTotalCents,
+                    ).toYuanString(),
+                  ),
+                ],
+                footnote: '退货只算净退款；费用已计入手机成本，机器回到在途',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => ReturnsPage(filter: filter),
+                  ),
+                ),
+              ),
+              _MetricCard(
+                title: '售后',
+                value: Money(-aggregate.afterSaleTotalCents).toYuanString(),
+                hint: '${aggregate.afterSaleCount} 笔',
+                color: context.palette.warning,
+                icon: Icons.build_outlined,
+                details: [
+                  (
+                    '已进损益',
+                    Money(-aggregate.afterSaleInPnlCents).toYuanString(),
+                  ),
+                  (
+                    '在途整备',
+                    Money(-aggregate.afterSaleCapitalizedCents).toYuanString(),
+                  ),
+                ],
+                footnote: '卖出后的维修 / 赠送；在库整备计入在途，等最终卖出/报废才进损益',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => AfterSalesPage(filter: filter),
+                  ),
                 ),
               ),
             ];
@@ -471,20 +436,7 @@ class _DashboardBody extends StatelessWidget {
         const SizedBox(height: 16),
         _SectionLabel('每月卖出'),
         const SizedBox(height: 8),
-        _MonthlySoldCard(filter: filter),        const SizedBox(height: 16),
-        _SectionLabel('按分类'),
-        const SizedBox(height: 8),
-        _GroupCard(
-          provider: categoryStatsProvider(filter),
-          emptyHint: '还没填过分类',
-        ),
-        const SizedBox(height: 16),
-        _SectionLabel('按卖出渠道'),
-        const SizedBox(height: 8),
-        _GroupCard(
-          provider: platformStatsProvider(filter),
-          emptyHint: '还没填过卖出渠道',
-        ),
+        _MonthlySoldCard(filter: filter),
         const SizedBox(height: 16),
         _Note(
           '利润率的分母只是已售商品的成本，不含还在手上的货。'
@@ -527,9 +479,8 @@ class _HeroCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final summary = aggregate.summary;
-    // 总利润扣过运营成本（用户口径 A）。summary 里那个数是「卖货挣的」，
-    // 运营成本不是某一单的成本，所以减法只在这一层做。
-    final total = aggregate.netAfterOperatingCents;
+    // 手机类只管卖货：这里是「全部成交轮次的毛利」，运营支出在总类页再扣。
+    final total = summary.totalProfitCents;
     final money = Money(total).toYuanString();
     final glowColor = total >= 0 ? context.palette.profit : context.palette.loss;
 
@@ -571,7 +522,7 @@ class _HeroCard extends StatelessWidget {
                 Row(
                   children: [
                     Text(
-                      '总利润',
+                      '手机毛利',
                       style: TextStyle(
                         fontSize: 13,
                         color: context.palette.textSecondary,
@@ -580,8 +531,9 @@ class _HeroCard extends StatelessWidget {
                     ),
                     const SizedBox(width: 6),
                     Tooltip(
-                      message: '已到手的利润 + 已经了结的亏损，再减掉这段时间的运营成本。'
-                          '也就是这些单子最后给你留下的钱；还在手上、没卖出去的货不算在内。',
+                      message: '所有成交轮次的损益之和：'
+                          '已到账 + 待到账 + 退货 + 报废 + 取消。'
+                          '在途占用不是利润；运营支出在总类页再扣。',
                       child: Icon(
                         Icons.info_outline,
                         size: 15,
@@ -889,6 +841,7 @@ class _MetricCard extends StatelessWidget {
     required this.color,
     required this.icon,
     required this.footnote,
+    this.details = const <(String, String)>[],
     this.onTap,
   });
 
@@ -898,6 +851,9 @@ class _MetricCard extends StatelessWidget {
   final Color color;
   final IconData icon;
   final String footnote;
+
+  /// 可选的三行小明细（如 货款 / 成本 / 杂费），渲染在提示语下方。
+  final List<(String, String)> details;
 
   /// 点了去哪。null = 这张卡只是个数字，点不动。
   final VoidCallback? onTap;
@@ -963,6 +919,33 @@ class _MetricCard extends StatelessWidget {
             hint,
             style: TextStyle(fontSize: 12, color: context.palette.textSecondary),
           ),
+          if (details.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            for (final d in details)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 1),
+                child: Row(
+                  children: [
+                    Text(
+                      d.$1,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: context.palette.textSecondary,
+                      ),
+                    ),
+                    const Spacer(),
+                    Text(
+                      d.$2,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontFeatures: kTabularFigures,
+                        color: context.palette.textPrimary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
           const SizedBox(height: 10),
           Text(
             footnote,
@@ -1004,109 +987,6 @@ class _KvRow extends StatelessWidget {
   }
 }
 
-/// 看板顶部的筛选条：一行说明现在的口径，点开换。
-class _FilterBar extends StatelessWidget {
-  const _FilterBar({required this.filter, required this.onTap});
-
-  final DashboardFilter filter;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    final text = filter.isAll
-        ? '全部时间'
-        : '${filter.dateField.label} · ${filter.range.label}';
-
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: Container(
-        height: 40,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        decoration: BoxDecoration(
-          color: palette.cardFill,
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Row(
-          children: [
-            Icon(
-              Icons.filter_alt_outlined,
-              size: 16,
-              color: palette.textSecondary,
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                text,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12, color: palette.textSecondary),
-              ),
-            ),
-            Icon(
-              Icons.chevron_right,
-              size: 18,
-              color: palette.textSecondary,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// 总利润下面那行小字：这段时间花了多少运营成本，点进去记 / 看。
-///
-/// 它已经从总利润里扣掉了，这里不再重复减，只是把扣了多少摊开 ——
-/// 不然总利润少了会觉得账对不上。
-class _OperatingCostLine extends ConsumerWidget {
-  const _OperatingCostLine({required this.filter});
-
-  final DashboardFilter filter;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final palette = context.palette;
-    final total = ref.watch(operatingTotalProvider(filter)).value ?? 0;
-
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: GestureDetector(
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => OperatingCostPage(filter: filter),
-          ),
-        ),
-        behavior: HitTestBehavior.opaque,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.receipt_long_outlined,
-                size: 13,
-                color: palette.textSecondary,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                '运营成本 ${Money(total).toYuanString()}，已从总利润里扣',
-                style: TextStyle(fontSize: 12, color: palette.textSecondary),
-              ),
-              Icon(
-                Icons.chevron_right,
-                size: 14,
-                color: palette.textSecondary,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _SectionLabel extends StatelessWidget {
   const _SectionLabel(this.text);
 
@@ -1143,125 +1023,6 @@ class _Note extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-/// 按某个维度（分类 / 渠道）的盈亏排行。只显示前 6 个。
-class _GroupCard extends ConsumerWidget {
-  const _GroupCard({required this.provider, required this.emptyHint});
-
-  final FutureProvider<List<GroupStat>> provider;
-  final String emptyHint;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final async = ref.watch(provider);
-    final scheme = Theme.of(context).colorScheme;
-
-    return GlassCard(
-      radius: 14,
-      blur: 12,
-      padding: EdgeInsets.zero,
-      child: async.when(
-        loading: () => const Padding(
-          padding: EdgeInsets.all(24),
-          child: Center(
-            child: SizedBox(
-              width: 20,
-              height: 20,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
-          ),
-        ),
-        error: (err, _) => Padding(
-          padding: const EdgeInsets.all(16),
-          child: Text('统计失败：$err'),
-        ),
-        data: (stats) {
-          if (stats.isEmpty) {
-            return Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(
-                emptyHint,
-                style: TextStyle(color: scheme.onSurfaceVariant),
-              ),
-            );
-          }
-          final shown = stats.take(6).toList();
-          final maxAbs = shown
-              .map((s) => s.profitCents.abs())
-              .fold<int>(0, (a, b) => a > b ? a : b);
-          return Column(
-            children: [
-              for (var i = 0; i < shown.length; i++) ...[
-                if (i > 0) const Divider(height: 1),
-                _GroupRow(stat: shown[i], maxAbs: maxAbs),
-              ],
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _GroupRow extends StatelessWidget {
-  const _GroupRow({required this.stat, required this.maxAbs});
-
-  final GroupStat stat;
-  final int maxAbs;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final color = moneyColor(stat.profitCents, context.palette);
-    final ratio = maxAbs == 0 ? 0.0 : (stat.profitCents.abs() / maxAbs).clamp(0.0, 1.0);
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  stat.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Text(
-                Money(stat.profitCents).toYuanString(),
-                style: TextStyle(fontWeight: FontWeight.w700, color: color),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(3),
-                  child: LinearProgressIndicator(
-                    value: ratio,
-                    minHeight: 6,
-                    backgroundColor: const Color(0x14FFFFFF),
-                    color: color,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Text(
-                '${stat.closedCount} 单',
-                style: TextStyle(fontSize: 12, color: scheme.outline),
-              ),
-            ],
-          ),
-        ],
-      ),
     );
   }
 }

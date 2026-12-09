@@ -42,6 +42,32 @@ enum ItemStatus {
       );
 }
 
+/// 成交轮次状态：一件商品每卖一次就是一轮。
+///
+/// [sold] 是唯一未结的状态；到账、退货、报废、取消都会结束当前轮，
+/// 下一轮从 [sold] 重新开始。商品状态（[ItemStatus]）只是当前轮的投影，
+/// 历史轮次全在 `sale_cycles` 里。
+enum CycleStatus {
+  sold('sold', '已卖出'),
+  completed('completed', '已到账'),
+  returned('returned', '已退货'),
+  scrapped('scrapped', '已报废'),
+  cancelled('cancelled', '已取消');
+
+  const CycleStatus(this.dbValue, this.label);
+
+  final String dbValue;
+  final String label;
+
+  /// 除 [sold] 之外都已结束。
+  bool get isClosed => this != CycleStatus.sold;
+
+  static CycleStatus fromDb(String value) => values.firstWhere(
+        (e) => e.dbValue == value,
+        orElse: () => CycleStatus.sold,
+      );
+}
+
 /// 费用种类。买入侧与卖出侧共用一张表，靠 [ExpenseSide] 区分。
 enum ExpenseKind {
   shipping('shipping', '运费'),
@@ -140,6 +166,16 @@ class ItemStatusConverter extends TypeConverter<ItemStatus, String> {
 
   @override
   String toSql(ItemStatus value) => value.dbValue;
+}
+
+class CycleStatusConverter extends TypeConverter<CycleStatus, String> {
+  const CycleStatusConverter();
+
+  @override
+  CycleStatus fromSql(String fromDb) => CycleStatus.fromDb(fromDb);
+
+  @override
+  String toSql(CycleStatus value) => value.dbValue;
 }
 
 class ExpenseKindConverter extends TypeConverter<ExpenseKind, String> {
