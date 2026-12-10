@@ -54,6 +54,12 @@
 - 直连 `google()` / `mavenCentral()` 会长时间卡住，`app/android/settings.gradle.kts` 与
   `app/android/build.gradle.kts` 里已加阿里云镜像（用 `maven { url = uri(...) }` 写法，Kotlin DSL）。
 - Flutter 走 `https://storage.flutter-io.cn` 镜像；github.com 连接超时。
+- **`git push` 没有配凭据助手**：仓库级与全局都没有 `credential.helper`，直接推会卡在
+  `Username for 'https://github.com'`（早期一次重定向还留下了个叫 `CON` 的垃圾文件，别提交它）。
+  凭据在 Windows 凭据管理器里：target `git:https://activityz@github.com`、user `activityz`，
+  存的是 PAT 而不是账号密码。要静默推送就 `CredRead` 读出 blob → 写一个 `GIT_ASKPASS` 脚本
+  （问 Username 回 user、问 Password 回 PAT）→ `GIT_TERMINAL_PROMPT=0 git push`。
+  **不要把口令拼进 remote URL 或任何入库文件**；ssh 走不通（`Permission denied (publickey)`）。
 
 ## 4. 踩过的坑（重复踩第二次就是浪费）
 
