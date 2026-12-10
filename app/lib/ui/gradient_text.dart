@@ -22,6 +22,7 @@ class GradientText extends StatelessWidget {
     this.glowColor,
     this.textAlign,
     this.maxLines = 1,
+    this.autoFit = false,
   });
 
   final String text;
@@ -34,50 +35,89 @@ class GradientText extends StatelessWidget {
   final TextAlign? textAlign;
   final int maxLines;
 
+  /// 放不下时按比例收字号，而不是打省略号。
+  ///
+  /// 只给金额用（净利大卡）：金额被截成「¥123,4…」比缩小两个字更糟。
+  /// 实现上先按原字号量一遍自然宽度再决定缩多少 —— 直接套 `FittedBox` 不管用，
+  /// 它会把子节点先按**受限宽度**排版（此时 Text 已经自己省略了），再按 1:1 缩放。
+  final bool autoFit;
+
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final base = (style ?? Theme.of(context).textTheme.headlineMedium)!.copyWith(
-      color: Colors.white,
-      fontFeatures: kTabularFigures,
-    );
+    final resolved = (style ?? Theme.of(context).textTheme.headlineMedium)!;
     final shader = gradient ?? accentGradient(p);
 
-    final content = Text(
-      text,
-      style: base,
-      textAlign: textAlign,
-      maxLines: maxLines,
-      overflow: TextOverflow.ellipsis,
-    );
+    Widget buildWith(TextStyle textStyle) {
+      final base = textStyle.copyWith(
+        color: Colors.white,
+        fontFeatures: kTabularFigures,
+      );
 
-    return Stack(
-      clipBehavior: Clip.none,
-      children: <Widget>[
-        if (glow > 0)
-          Positioned.fill(
-            child: IgnorePointer(
-              child: ImageFiltered(
-                imageFilter: ui.ImageFilter.blur(sigmaX: glow, sigmaY: glow),
-                child: Text(
-                  text,
-                  style: base.copyWith(
-                    color: glowColor ?? p.accent,
-                    shadows: null,
+      final content = Text(
+        text,
+        style: base,
+        textAlign: textAlign,
+        maxLines: maxLines,
+        overflow: TextOverflow.ellipsis,
+      );
+
+      return Stack(
+        clipBehavior: Clip.none,
+        children: <Widget>[
+          if (glow > 0)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: ImageFiltered(
+                  imageFilter: ui.ImageFilter.blur(sigmaX: glow, sigmaY: glow),
+                  child: Text(
+                    text,
+                    style: base.copyWith(
+                      color: glowColor ?? p.accent,
+                      shadows: null,
+                    ),
+                    textAlign: textAlign,
+                    maxLines: maxLines,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  textAlign: textAlign,
-                  maxLines: maxLines,
-                  overflow: TextOverflow.ellipsis,
                 ),
               ),
             ),
+          ShaderMask(
+            blendMode: BlendMode.srcIn,
+            shaderCallback: shader.createShader,
+            child: content,
           ),
-        ShaderMask(
-          blendMode: BlendMode.srcIn,
-          shaderCallback: shader.createShader,
-          child: content,
-        ),
-      ],
+        ],
+      );
+    }
+
+    if (!autoFit) return buildWith(resolved);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final fontSize = resolved.fontSize;
+        if (fontSize == null || !constraints.maxWidth.isFinite) {
+          return buildWith(resolved);
+        }
+
+        final painter = TextPainter(
+          text: TextSpan(text: text, style: resolved),
+          maxLines: maxLines,
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+        )..layout();
+        final natural = painter.width;
+        painter.dispose();
+
+        if (natural <= constraints.maxWidth || natural <= 0) {
+          return buildWith(resolved);
+        }
+
+        // 留 0.5% 余量，避免「缩到刚好卡边界」被四舍五入又省略掉。
+        final scale = constraints.maxWidth / natural * 0.995;
+        return buildWith(resolved.copyWith(fontSize: fontSize * scale));
+      },
     );
   }
 }

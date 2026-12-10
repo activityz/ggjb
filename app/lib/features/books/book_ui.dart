@@ -3,6 +3,35 @@ import 'package:flutter/material.dart';
 import '../../app/palette.dart';
 import '../../app/providers.dart';
 import '../../domain/date_period.dart';
+import '../../domain/enums.dart';
+import '../item_list/item_list_page.dart';
+
+/// 打开一页按状态筛好的明细 —— 总类页的胶囊用它。
+///
+/// 为什么 push 而不是切底部 tab：tab 里的列表带着用户自己的搜索词与状态，
+/// 被下钻覆盖掉再回来就找不回原样了。手机类页的下钻也是同一条做法。
+/// 时间段沿用调用方当前的口径，保证「下钻出来的条数 = 卡片上那个数」。
+Future<void> openBookItemList(
+  BuildContext context, {
+  required String title,
+  required Set<ItemStatus> statuses,
+  required DashboardFilter filter,
+}) {
+  return Navigator.of(context).push<void>(
+    MaterialPageRoute<void>(
+      builder: (_) => Scaffold(
+        appBar: AppBar(title: Text(title)),
+        body: ItemListPage(
+          initialFilter: ItemFilter(
+            statuses: statuses,
+            dateField: filter.range.isEmpty ? null : filter.dateField,
+            range: filter.range,
+          ),
+        ),
+      ),
+    ),
+  );
+}
 
 /// 三类账本共用的时间段筛选弹窗。
 ///

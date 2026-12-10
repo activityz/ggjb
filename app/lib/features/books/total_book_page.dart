@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/palette.dart';
 import '../../app/providers.dart';
 import '../../app/theme.dart';
+import '../../domain/enums.dart';
 import '../../domain/money.dart';
 import '../../ui/glass_card.dart';
 import '../../ui/gradient_text.dart';
@@ -32,6 +33,22 @@ class _TotalBookPageState extends ConsumerState<TotalBookPage> {
     final applied = await showBookFilterSheet(context, _filter);
     if (applied == null || !mounted) return;
     setState(() => _filter = applied);
+  }
+
+  /// 点净利卡上的胶囊，看这批单子到底是谁。
+  ///
+  /// 状态集合必须与汇总口径逐字一致：`soldCount` 只在「已卖出 / 已到账」自增，
+  /// `activeCount` 只数在库与已上架（已退货算退货轮，不占在途资金）——
+  /// 否则下钻出来的条数和胶囊上的数字对不上。
+  void _openItems({required bool sold}) {
+    openBookItemList(
+      context,
+      title: sold ? '已卖出' : '未卖出',
+      statuses: sold
+          ? const <ItemStatus>{ItemStatus.sold, ItemStatus.completed}
+          : const <ItemStatus>{ItemStatus.inStock, ItemStatus.listed},
+      filter: _filter,
+    );
   }
 
   @override
@@ -67,6 +84,9 @@ class _TotalBookPageState extends ConsumerState<TotalBookPage> {
                       operating: operating,
                       soldCount: summary.soldCount,
                       activeCount: summary.activeCount,
+                      onOpenSold: () => _openItems(sold: true),
+                      onOpenActive: () => _openItems(sold: false),
+                      onOpenOperating: () => widget.onOpenBucket(2),
                     )
                     .animate()
                     .fadeIn(duration: 420.ms, curve: Curves.easeOut)
@@ -117,6 +137,9 @@ class _NetHero extends StatelessWidget {
     required this.operating,
     required this.soldCount,
     required this.activeCount,
+    required this.onOpenSold,
+    required this.onOpenActive,
+    required this.onOpenOperating,
   });
 
   final int net;
@@ -124,6 +147,9 @@ class _NetHero extends StatelessWidget {
   final int operating;
   final int soldCount;
   final int activeCount;
+  final VoidCallback onOpenSold;
+  final VoidCallback onOpenActive;
+  final VoidCallback onOpenOperating;
 
   @override
   Widget build(BuildContext context) {
@@ -165,6 +191,7 @@ class _NetHero extends StatelessWidget {
             gradient: moneyGradient(net, palette),
             glow: 14,
             glowColor: glow,
+            autoFit: true,
             style: const TextStyle(
               fontSize: 38,
               fontWeight: FontWeight.w700,
@@ -177,9 +204,21 @@ class _NetHero extends StatelessWidget {
             spacing: 6,
             runSpacing: 6,
             children: [
-              _Chip(text: '已卖出 $soldCount', color: palette.profit),
-              _Chip(text: '未卖出 $activeCount', color: palette.warning),
-              _Chip(text: '运营 ${Money(operating).toYuanString()}', color: palette.receivable),
+              _Chip(
+                text: '已卖出 $soldCount',
+                color: palette.profit,
+                onTap: onOpenSold,
+              ),
+              _Chip(
+                text: '未卖出 $activeCount',
+                color: palette.warning,
+                onTap: onOpenActive,
+              ),
+              _Chip(
+                text: '运营 ${Money(operating).toYuanString()}',
+                color: palette.receivable,
+                onTap: onOpenOperating,
+              ),
             ],
           ),
         ],
@@ -189,25 +228,53 @@ class _NetHero extends StatelessWidget {
 }
 
 class _Chip extends StatelessWidget {
-  const _Chip({required this.text, required this.color});
+  const _Chip({
+    required this.text,
+    required this.color,
+    required this.onTap,
+  });
 
   final String text;
   final Color color;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
         borderRadius: BorderRadius.circular(999),
-      ),
-      child: Text(
-        text,
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w600,
-          color: color,
+        // 水波画在底色之上：用 Ink 而不是 Container 的背景色，否则点击反馈被盖住。
+        child: Ink(
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: Container(
+            // 24dp 的胶囊对指头偏小，撑到 30dp；右侧小箭头用来提示「这是能点的」。
+            constraints: const BoxConstraints(minHeight: 30),
+            padding: const EdgeInsets.fromLTRB(12, 4, 8, 4),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  text,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: color,
+                  ),
+                ),
+                const SizedBox(width: 1),
+                Icon(
+                  Icons.chevron_right,
+                  size: 13,
+                  color: color.withValues(alpha: 0.75),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

@@ -412,6 +412,7 @@ class _ItemListPageState extends ConsumerState<ItemListPage> {
   }
 
   Widget _statusChip(ItemStatus? status, String label) {
+    final palette = context.palette;
     // 单值 chip 的选中态：空集时「全部」亮；恰好一个状态且相等时那颗亮。
     // 多状态组合时谁都不亮，靠上面的组合标签表达。
     final selected = status == null
@@ -422,6 +423,16 @@ class _ItemListPageState extends ConsumerState<ItemListPage> {
       child: FilterChip(
         label: Text(label),
         selected: selected,
+        // 不用 M3 自带的对勾：它会在选中时往左边插一个图标，把文字整体推右
+        // （360dp 实测偏 10px），选中那颗看着就不居中了。选中态改由底色、
+        // 字重、字色三样表达，文字在任何状态下都严格居中。
+        showCheckmark: false,
+        selectedColor: palette.accent.withValues(alpha: 0.14),
+        labelStyle: TextStyle(
+          fontSize: 13,
+          fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+          color: selected ? palette.accent : palette.textSecondary,
+        ),
         onSelected: (_) => setState(() {
           _statuses = selected || status == null
               ? const <ItemStatus>{}
@@ -654,43 +665,49 @@ class _ItemTile extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 8),
+                // 价格段可以换行、右侧金额永远贴右：360dp 下如果全挤在一行，
+                // 「本金 / 占用」会被顶到屏幕外（实测溢出 29–219px）。
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    _PriceTag(
-                      label: '买',
-                      text: Money(item.buyPriceCents).toYuanString(),
-                      color: scheme.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: 12),
-                    _PriceTag(
-                      label: '卖',
-                      text: item.sellPriceCents == null
-                          ? '—'
-                          : Money(item.sellPriceCents!).toYuanString(),
-                      color: scheme.onSurfaceVariant,
-                    ),
-                    if (row.capitalCents > 0) ...[
-                      const SizedBox(width: 12),
-                      _PriceTag(
-                        label: '本金',
-                        text: Money(row.capitalCents).toYuanString(),
-                        color: scheme.onSurfaceVariant,
+                    Expanded(
+                      child: Wrap(
+                        spacing: 12,
+                        runSpacing: 4,
+                        children: [
+                          _PriceTag(
+                            label: '买',
+                            text: Money(item.buyPriceCents).toYuanString(),
+                            color: scheme.onSurfaceVariant,
+                          ),
+                          _PriceTag(
+                            label: '卖',
+                            text: item.sellPriceCents == null
+                                ? '—'
+                                : Money(item.sellPriceCents!).toYuanString(),
+                            color: scheme.onSurfaceVariant,
+                          ),
+                          if (row.capitalCents > 0)
+                            _PriceTag(
+                              label: '本金',
+                              text: Money(row.capitalCents).toYuanString(),
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          // 抵扣单独成段：它不是卖价的一部分，塞进「卖」会被读成
+                          // 「这台卖了 ¥2,300，其中 ¥800 是旧机」，账就乱了。
+                          if (line.isTradeIn)
+                            Text(
+                              '抵 ${Money(line.tradeInCents).toYuanString()}',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: context.palette.accent,
+                                fontFeatures: kTabularFigures,
+                              ),
+                            ),
+                        ],
                       ),
-                    ],
-                    // 抵扣单独成段：它不是卖价的一部分，塞进「卖」会被读成
-                    // 「这台卖了 ¥2,300，其中 ¥800 是旧机」，账就乱了。
-                    if (line.isTradeIn) ...[
-                      const SizedBox(width: 12),
-                      Text(
-                        '抵 ${Money(line.tradeInCents).toYuanString()}',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: context.palette.accent,
-                          fontFeatures: kTabularFigures,
-                        ),
-                      ),
-                    ],
-                    const Spacer(),
+                    ),
+                    const SizedBox(width: 8),
                     if (profit != null)
                       Text(
                         Money(profit).toYuanString(),

@@ -85,6 +85,21 @@
   `attachmentBytesProvider`；两者都空显示「无预览」。`attachments.bytes` 是 NOT NULL 列，
   「无原图」在库里只能以零长度 blob 表达。
 
+- **`FittedBox(fit: scaleDown)` 修不了「文字太长被省略」**：`RenderFittedBox` 先按
+  `constraints.loosen()` 排子节点，`Text` 在受限宽度下**已经自己打了省略号**并把尺寸压到上限，
+  于是算出的缩放比恒为 1:1，看起来「没生效」。正确做法是先 `TextPainter` 量自然宽度，再按比例
+  缩 `fontSize`（`lib/ui/gradient_text.dart` 的 `autoFit`）；`Transform.scale` 同样不行——它不改
+  布局尺寸，父级仍按原宽度排版。
+
+- **360dp 是排版下限，不是「手机上差不多」**：明细条目金额行原来是一行不换行的 `Row`
+  （买/卖/本金/抵 + `Spacer` + 占用或盈亏），实测溢出 29–219px，右侧金额直接看不见。
+  现在左侧价格段走 `Wrap` 可换行、右侧金额不参与 flex 固定贴右。改窄屏排版时拿
+  `tester.view.physicalSize = 360×780 × dpr 3` + 断言 `takeException() == null` 当回归闸门，
+  比肉眼靠谱（`app/test/features/layout/mobile_360_layout_test.dart`）。
+
+- **M3 `FilterChip` 选中时会插入对勾，把文字推离中心**：360dp 实测偏 10px，看着就是「没居中」。
+  `showCheckmark: false` + `selectedColor` + `labelStyle` 三个一起给，选中态靠底色/字重/字色表达。
+
 ## 5. 纪律
 
 - **构建必须经用户确认**：`flutter build apk` / `flutter build windows` 这类产出安装包的命令
