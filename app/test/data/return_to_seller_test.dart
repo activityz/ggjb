@@ -66,26 +66,25 @@ void main() {
     await repo.markReturnedToSeller(
       id,
       refundCents: 90000,
-      refundReceived: true,
       note: '卖家同意退',
     );
 
     final item = await row(id);
     expect(item.status, ItemStatus.returnedToSeller);
     expect(item.refundCents, 90000);
-    expect(item.refundReceived, isTrue);
+    expect(item.refundReceived, isTrue, reason: '退款默认已到账，不再问用户');
     expect(item.returnNote, '卖家同意退');
     expect(item.sellPriceCents, isNull, reason: '从没卖出过');
     expect(item.returnedAt, isNotNull);
   });
 
-  test('亏损 = 退款 − 买入 − 费用，并计入了结亏损', () async {
+  test('亏损 = (买入 − 退款) + 费用，并计入了结亏损', () async {
     final id = await riskItem(expenseCents: 5000);
-    await repo.markReturnedToSeller(id, refundCents: 90000, refundReceived: true);
+    await repo.markReturnedToSeller(id, refundCents: 90000);
 
     final detail = await repo.load(id);
     final line = detail!.toProfitLine();
-    // 90000 - 100000 - 5000 = -15000
+    // (100000 - 90000) + 5000 = -15000
     expect(line.profitCents, -15000);
 
     final aggregate = ProfitCalculator.aggregate([line]);
@@ -94,16 +93,31 @@ void main() {
     expect(aggregate.summary.totalProfitCents, -15000);
   });
 
-  test('退款没到账：按 0 退款算，亏损 = 全额成本', () async {
+  test('退款等于买入价：只亏运费，不把退款算成亏损', () async {
     final id = await riskItem(expenseCents: 5000);
-    await repo.markReturnedToSeller(
-      id,
-      refundCents: 90000,
-      refundReceived: false,
-    );
+    await repo.markReturnedToSeller(id, refundCents: 100000);
 
     final detail = await repo.load(id);
-    expect(detail!.toProfitLine().profitCents, -105000);
+    final line = detail!.toProfitLine();
+    expect(line.profitCents, -5000, reason: '1000 − 1000 只剩 50 运费');
+
+    final aggregate = ProfitCalculator.aggregate([line]);
+    expect(aggregate.summary.closedLossCents, -5000);
+    expect(aggregate.summary.lossCount, 1);
+  });
+
+  test('退款等于买入价且没有费用：损益 0，不算亏损单', () async {
+    final id = await riskItem(expenseCents: 0);
+    await repo.markReturnedToSeller(id, refundCents: 100000);
+
+    final detail = await repo.load(id);
+    final line = detail!.toProfitLine();
+    expect(line.profitCents, 0);
+
+    final aggregate = ProfitCalculator.aggregate([line]);
+    expect(aggregate.summary.closedLossCents, 0);
+    expect(aggregate.summary.lossCount, 0);
+    expect(aggregate.summary.purchaseReturnCount, 1);
   });
 
   test('正常库商品不能退货给卖家', () async {
@@ -159,7 +173,6 @@ void main() {
     await repo.markReturnedToSeller(
       id,
       refundCents: 90000,
-      refundReceived: true,
     );
     expect((await row(id)).status, ItemStatus.returnedToSeller);
 

@@ -362,7 +362,8 @@ class _DashboardBody extends StatelessWidget {
                     Money(aggregate.sellerReturnProfitCents).toYuanString(),
                   ),
                 ],
-                footnote: '风险库退货给卖家：亏损 = 退款 − 买入 − 费用 − 售后',
+                footnote: '风险库退货给卖家：亏损 = (买入 − 退款) + 费用 + 售后，'
+                    '退款默认已到账',
                 onTap: () => onOpenItems(
                   '退卖家',
                   statuses: const {ItemStatus.returnedToSeller},

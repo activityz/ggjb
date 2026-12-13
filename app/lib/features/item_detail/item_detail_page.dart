@@ -340,7 +340,9 @@ class _ItemDetailPageState extends ConsumerState<ItemDetailPage> {
             child: Column(
               children: [
                 _kv('退款金额', Money(item.refundCents).toYuanString()),
-                _kv('退款到账', item.refundReceived ? '已到账' : '未到账'),
+                // 退卖家不再问到账：退款默认已到账，口径里恒按录入金额冲减。
+                if (item.status == ItemStatus.returned)
+                  _kv('退款到账', item.refundReceived ? '已到账' : '未到账'),
                 _kv('退货日期', _dateText(item.returnedAt)),
                 if ((item.returnNote ?? '').isNotEmpty)
                   _kv('退货备注', item.returnNote!),
@@ -1812,63 +1814,54 @@ class _ItemDetailPageState extends ConsumerState<ItemDetailPage> {
     if (mounted) Navigator.of(context).pop(true);
   }
 
-  /// 风险库机器退货给卖家：退回多少、钱到没到、备注。
+  /// 风险库机器退货给卖家：退回多少、备注。
   ///
-  /// 退款是**卖家退给我们**的钱；亏损 = 退款 − 买入 − 费用 − 售后，
-  /// 这笔亏损会计入看板的「了结亏损」，点进去就是这条记录。
+  /// 退款是**卖家退给我们**的钱，默认已到账，不问到账状态；
+  /// 亏损 = (买入 − 退款) + 费用 + 售后，计入看板的「了结亏损」，
+  /// 点进去就是这条记录。
   Future<void> _markReturnedToSeller(Item item) async {
     final price = TextEditingController(
       text: Money(item.buyPriceCents).toPlainString(),
     );
     final note = TextEditingController();
-    var received = false;
 
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: const Text('退货给卖家'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '买入价 ${Money(item.buyPriceCents).toYuanString()}；'
-                '退款填卖家退回来的钱，费用会一起算进亏损。',
-                style: const TextStyle(fontSize: 12, height: 1.5),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: price,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                decoration: const InputDecoration(labelText: '退款金额（元）'),
-              ),
-              CheckboxListTile(
-                value: received,
-                onChanged: (v) => setLocal(() => received = v ?? false),
-                title: const Text('钱已到账'),
-                contentPadding: EdgeInsets.zero,
-                controlAffinity: ListTileControlAffinity.leading,
-              ),
-              TextField(
-                controller: note,
-                decoration: const InputDecoration(labelText: '备注（非必填）'),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('取消'),
+      builder: (ctx) => AlertDialog(
+        title: const Text('退货给卖家'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '买入价 ${Money(item.buyPriceCents).toYuanString()}；'
+              '退款填卖家退回来的钱，亏损 = 买入 − 退款 + 费用。',
+              style: const TextStyle(fontSize: 12, height: 1.5),
             ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('确认退货'),
+            const SizedBox(height: 10),
+            TextField(
+              controller: price,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              decoration: const InputDecoration(labelText: '退款金额（元）'),
+            ),
+            TextField(
+              controller: note,
+              decoration: const InputDecoration(labelText: '备注（非必填）'),
             ),
           ],
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('确认退货'),
+          ),
+        ],
       ),
     );
     if (ok != true || !mounted) return;
@@ -1884,7 +1877,6 @@ class _ItemDetailPageState extends ConsumerState<ItemDetailPage> {
       () => ref.read(itemRepositoryProvider).markReturnedToSeller(
         item.id,
         refundCents: money.cents,
-        refundReceived: received,
         note: note.text.trim().isEmpty ? null : note.text.trim(),
       ),
       '已退货给卖家，这笔亏损已计入「了结亏损」',

@@ -1171,11 +1171,11 @@ class ItemRepository {
   /// 风险库机器**退货给卖家**。
   ///
   /// 风险库 = 要退掉的机器：不卖，原路退回。这里的退款是**卖家退给我们**的钱，
-  /// 亏损口径 = 退款 − 买入 − 费用 − 售后；买进后花的运费、维修费照样进了结亏损。
+  /// 亏损口径 = (买入 − 退款) + 费用 + 售后；退款默认已到账，不向用户问到账状态。
+  /// 买进后花的运费、维修费照样进了结亏损。
   Future<void> markReturnedToSeller(
     String itemId, {
     required int refundCents,
-    bool refundReceived = false,
     String? note,
   }) async {
     final now = DateTime.now();
@@ -1198,7 +1198,8 @@ class ItemRepository {
         sellPriceCents: const Value(null),
         sellDate: const Value(null),
         refundCents: Value(refundCents),
-        refundReceived: Value(refundReceived),
+        // 退款默认已到账：口径里恒按录入金额冲减，不再有「未到账 = 全额计亏」。
+        refundReceived: const Value(true),
         returnedAt: Value(now),
         returnNote: Value(note),
         updatedAt: Value(now),

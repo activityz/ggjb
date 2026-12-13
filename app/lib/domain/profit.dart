@@ -25,7 +25,8 @@ enum ProfitKind {
   /// 退货轮：只含本轮费用与售后，收入是净现金。
   returnCycle,
 
-  /// 退卖家：从没卖出过，按「退款 − 买入 − 费用 − 售后」结算。
+  /// 退卖家：从没卖出过，按「(买入 − 退款) + 费用 + 售后」结算，
+  /// 退款恒按录入金额冲减（不看到账状态）。
   purchaseReturn,
 
   /// 取消成交：货回到在库，本轮费用算损失。
@@ -83,7 +84,9 @@ class ProfitLine {
   /// 退货轮实际退出去的钱（分）。
   final int refundCents;
 
-  /// 退货时钱是否到过账。
+  /// 买家退货时，钱是否已经退给买家。
+  ///
+  /// **退卖家不看这个字段**：退款默认已到账，口径里恒按录入金额冲减。
   final bool refundReceived;
 
   /// 轮次序号；资产行为 0。
@@ -127,8 +130,8 @@ class ProfitLine {
             refundCents -
             afterSaleCents;
       case ProfitKind.purchaseReturn:
-        // 退给卖家：拿回多少减掉买入 + 费用 + 售后。
-        return (refundReceived ? refundCents : 0) - totalCostCents;
+        // 退给卖家：退款恒按录入金额冲减，(买入 − 退款) + 费用 + 售后。
+        return refundCents - totalCostCents;
       case ProfitKind.sale:
         switch (status) {
           case ItemStatus.sold:
@@ -144,7 +147,7 @@ class ProfitLine {
                 expenseCents -
                 afterSaleCents;
           case ItemStatus.returnedToSeller:
-            return (refundReceived ? refundCents : 0) - totalCostCents;
+            return refundCents - totalCostCents;
           case ItemStatus.inStock:
           case ItemStatus.listed:
             return null;
@@ -237,7 +240,7 @@ class ProfitSummary {
   /// 退货轮损益合计（净现金 − 本轮费用 − 本轮售后），可正可负。
   final int returnProfitCents;
 
-  /// 退卖家损益合计（退款 − 买入 − 费用 − 售后），可正可负。
+  /// 退卖家损益合计（退款 − 买入 − 费用 − 售后），恒 ≤ 0。
   final int purchaseReturnProfitCents;
 
   /// 报废轮损益合计，恒 ≤ 0。
@@ -541,6 +544,10 @@ class ProfitAggregate {
     refundedProceedsCents: refundedProceedsCents,
     returnCount: returnCount,
     returnProfitCents: returnProfitCents,
+    sellerReturnCount: sellerReturnCount,
+    sellerReturnProfitCents: sellerReturnProfitCents,
+    sellerRefundCents: sellerRefundCents,
+    sellerReturnExpenseCents: sellerReturnExpenseCents,
     returnExpenseCents: returnExpenseCents,
     afterSaleTotalCents: afterSaleTotalCents,
     afterSaleCount: afterSaleCount,
@@ -577,6 +584,10 @@ class ProfitAggregate {
     refundedProceedsCents: refundedProceedsCents,
     returnCount: returnCount,
     returnProfitCents: returnProfitCents,
+    sellerReturnCount: sellerReturnCount,
+    sellerReturnProfitCents: sellerReturnProfitCents,
+    sellerRefundCents: sellerRefundCents,
+    sellerReturnExpenseCents: sellerReturnExpenseCents,
     returnExpenseCents: returnExpenseCents,
     afterSaleTotalCents: totalCents,
     afterSaleCount: count,
@@ -661,7 +672,7 @@ class ProfitCalculator {
           }
           continue;
         case ProfitKind.purchaseReturn:
-          // 退卖家：退款 − 买入 − 费用 − 售后；负的一定进了结亏损。
+          // 退卖家：退款 − 买入 − 费用 − 售后（退款恒按录入金额）；负的进了结亏损。
           final profit = line.profitCents ?? 0;
           purchaseReturnProfit += profit;
           purchaseReturnCount++;
