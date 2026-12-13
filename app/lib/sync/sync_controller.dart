@@ -52,6 +52,8 @@ class SyncController extends ChangeNotifier {
     db.operatingCosts,
     db.saleCycles,
     db.afterSales,
+    db.inspections,
+    db.staff,
   ];
 
   bool _attached = false;

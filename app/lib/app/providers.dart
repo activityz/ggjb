@@ -7,8 +7,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/dao/attachment_dao.dart';
 import '../data/dao/dict_dao.dart';
 import '../data/dao/item_dao.dart';
+import '../data/dao/inspection_dao.dart';
 import '../data/dao/operating_dao.dart';
 import '../data/dao/stat_dao.dart';
+import '../data/dao/staff_dao.dart';
 import '../sync/sync_controller.dart';
 import '../data/db/app_database.dart';
 import '../data/repo/item_repository.dart';
@@ -59,6 +61,41 @@ final attachmentDaoProvider = Provider<AttachmentDao>(
   (ref) => AttachmentDao(ref.watch(databaseProvider)),
 );
 
+final inspectionDaoProvider = Provider<InspectionDao>(
+  (ref) => InspectionDao(ref.watch(databaseProvider)),
+);
+
+final staffDaoProvider = Provider<StaffDao>(
+  (ref) => StaffDao(ref.watch(databaseProvider)),
+);
+
+/// 人员列表（验机签名候选、人员管理页共用）。
+final staffListProvider = StreamProvider<List<StaffData>>(
+  (ref) => ref.watch(staffDaoProvider).watchAll(),
+);
+
+/// 一件商品两轮的验机结论。二审页只用自己那一轮，详情页两轮都要。
+final itemInspectionsProvider = FutureProvider.family<
+    Map<InspectionStage, Map<String, InspectionResult>>, String>((ref, id) async {
+  ref.watch(syncTickProvider);
+  final dao = ref.watch(inspectionDaoProvider);
+  return {
+    InspectionStage.first: await dao.resultsOf(id, InspectionStage.first),
+    InspectionStage.second: await dao.resultsOf(id, InspectionStage.second),
+  };
+});
+
+/// 一件商品两轮各自的附件元数据。
+final itemInspectionAttachmentsProvider = FutureProvider.family<
+    Map<InspectionStage, List<Attachment>>, String>((ref, id) async {
+  ref.watch(syncTickProvider);
+  final dao = ref.watch(inspectionDaoProvider);
+  return {
+    InspectionStage.first: await dao.attachmentsOf(id, InspectionStage.first),
+    InspectionStage.second: await dao.attachmentsOf(id, InspectionStage.second),
+  };
+});
+
 final itemRepositoryProvider = Provider<ItemRepository>(
   (ref) => ItemRepository(
     db: ref.watch(databaseProvider),
@@ -74,6 +111,7 @@ class ItemFilter {
   const ItemFilter({
     this.status,
     this.statuses,
+    this.stage,
     this.keyword = '',
     this.dateField,
     this.range = DateRange.all,
@@ -87,6 +125,12 @@ class ItemFilter {
   ///
   /// null 或空集 = 不按状态筛；和 [status] 同时给时以这里为准。
   final Set<ItemStatus>? statuses;
+
+  /// 入库阶段筛选（待一审 / 待二审 / 已入库）。null = 不按阶段筛。
+  ///
+  /// 它和商品状态是两个维度：待二审的商品状态仍是「在库」，
+  /// 二审人要找「轮到我处理的机器」只能靠这条。
+  final IntakeStage? stage;
 
   final String keyword;
 
@@ -108,12 +152,16 @@ class ItemFilter {
   /// 是否在按状态筛（单状态或一组）。空态文案用它判断「是不是筛空了」。
   bool get hasStatusFilter => status != null || statuses?.isNotEmpty == true;
 
+  bool get hasStageFilter => stage != null;
+
   ItemFilter copyWith({
     ItemStatus? status,
     Set<ItemStatus>? statuses,
+    IntakeStage? stage,
     String? keyword,
     bool clearStatus = false,
     bool clearStatuses = false,
+    bool clearStage = false,
     DateField? dateField,
     DateRange? range,
     bool clearDate = false,
@@ -121,6 +169,7 @@ class ItemFilter {
   }) => ItemFilter(
     status: clearStatus ? null : (status ?? this.status),
     statuses: clearStatuses ? null : (statuses ?? this.statuses),
+    stage: clearStage ? null : (stage ?? this.stage),
     keyword: keyword ?? this.keyword,
     dateField: clearDate ? null : (dateField ?? this.dateField),
     range: clearDate ? DateRange.all : (range ?? this.range),
@@ -131,6 +180,7 @@ class ItemFilter {
   bool operator ==(Object other) =>
       other is ItemFilter &&
       other.status == status &&
+      other.stage == stage &&
       other.keyword == keyword &&
       other.dateField == dateField &&
       other.range == range &&
@@ -140,6 +190,7 @@ class ItemFilter {
   @override
   int get hashCode => Object.hash(
     status,
+    stage,
     keyword,
     dateField,
     range,
@@ -173,6 +224,7 @@ final itemListProvider = StreamProvider.family<List<ItemListRow>, ItemFilter>((
       .watchList(
         status: filter.status,
         statuses: filter.statuses,
+        stage: filter.stage,
         keyword: filter.keyword,
         dateField: filter.dateField,
         range: filter.range,

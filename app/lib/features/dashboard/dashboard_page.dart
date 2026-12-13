@@ -339,6 +339,36 @@ class _DashboardBody extends StatelessWidget {
                 ),
               ),
               _MetricCard(
+                title: '退卖家',
+                value: Money(aggregate.sellerReturnProfitCents).toYuanString(),
+                hint:
+                    '${aggregate.sellerReturnCount} 单 · 退款 '
+                    '${Money(aggregate.sellerRefundCents).toYuanString()}',
+                color: aggregate.sellerReturnProfitCents < 0
+                    ? context.palette.loss
+                    : context.palette.profit,
+                icon: Icons.keyboard_return,
+                details: [
+                  (
+                    '退款合计',
+                    Money(aggregate.sellerRefundCents).toYuanString(),
+                  ),
+                  (
+                    '发生费用',
+                    Money(aggregate.sellerReturnExpenseCents).toYuanString(),
+                  ),
+                  (
+                    '净亏损',
+                    Money(aggregate.sellerReturnProfitCents).toYuanString(),
+                  ),
+                ],
+                footnote: '风险库退货给卖家：亏损 = 退款 − 买入 − 费用 − 售后',
+                onTap: () => onOpenItems(
+                  '退卖家',
+                  statuses: const {ItemStatus.returnedToSeller},
+                ),
+              ),
+              _MetricCard(
                 title: '售后',
                 value: Money(-aggregate.afterSaleTotalCents).toYuanString(),
                 hint: '${aggregate.afterSaleCount} 笔',

@@ -282,7 +282,7 @@ void main() {
 
   group('aggregate', () {
     test('默认是全库口径', () async {
-      await repo.save(draft(category: '手机'), const []);
+      await repo.save(draft(category: '手机'), const [], enforceIntake: false);
       final sold = await repo.save(draft(), const []);
       await repo.markSold(sold, sellPriceCents: 120000);
 

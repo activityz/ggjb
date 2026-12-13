@@ -132,11 +132,15 @@ void main() {
       final agg = ProfitCalculator.aggregate([
         line(id: '1', status: ItemStatus.completed, buy: 1000, sell: 1500),
         line(id: '2', status: ItemStatus.sold, buy: 2000, sell: 1800),
+        // 买家退货：卖出过 100、退回 100，本轮费用进手机成本（不进退货轮）。
         line(
           id: '3',
           status: ItemStatus.returned,
           kind: ProfitKind.returnCycle,
-          expense: 100,
+          sell: 100,
+          refund: 100,
+          received: true,
+          displayExpense: 100,
         ),
         line(id: '4', status: ItemStatus.scrapped, buy: 500),
         line(id: '5', status: ItemStatus.inStock, buy: 8000),
@@ -231,7 +235,10 @@ void main() {
           id: '2',
           status: ItemStatus.returned,
           kind: ProfitKind.returnCycle,
-          expense: 100,
+          sell: 100,
+          refund: 100,
+          received: true,
+          displayExpense: 100,
         ),
         line(id: '3', status: ItemStatus.inStock, buy: 5000),
       ]);

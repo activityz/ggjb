@@ -3,10 +3,13 @@ import 'package:uuid/uuid.dart';
 
 import '../../domain/date_period.dart';
 import '../../domain/enums.dart';
+import '../../domain/intake_rules.dart';
 import '../../domain/profit.dart';
 import '../../domain/scan_code.dart';
 import '../dao/attachment_dao.dart';
+import '../dao/inspection_dao.dart';
 import '../dao/item_dao.dart';
+import '../dao/staff_dao.dart';
 import '../db/app_database.dart';
 
 /// 编辑页提交上来的商品草稿。
@@ -45,6 +48,10 @@ class ItemDraft {
     this.refundReceived = false,
     this.returnedAt,
     this.returnNote,
+    this.stockBucket,
+    this.intakeStage,
+    this.firstReviewer,
+    this.secondReviewer,
   });
 
   final String? id;
@@ -104,6 +111,15 @@ class ItemDraft {
   final bool refundReceived;
   final DateTime? returnedAt;
   final String? returnNote;
+
+  /// 库归属。null = 不指定：新建时按验机结论推导，编辑时沿用库里的值。
+  final StockBucket? stockBucket;
+
+  /// 以下三项只给「表格导入 / 恢复」用：界面永远不传，
+  /// 入库阶段与签名只能由验机流程写，不能让人在表单里手改。
+  final IntakeStage? intakeStage;
+  final String? firstReviewer;
+  final String? secondReviewer;
 }
 
 /// 草稿里的一条费用。
@@ -123,6 +139,68 @@ class ExpenseDraft {
   final int amountCents;
   final DateTime? incurredAt;
   final String? note;
+}
+
+/// 入库流程的业务错误（信息直接给用户看）。
+class IntakeException implements Exception {
+  const IntakeException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// 两轮结论不一致。携带差异清单，界面据此列出「项名 / 一审 / 二审」。
+class ReviewMismatchException extends IntakeException {
+  ReviewMismatchException(this.diffs)
+      : super(
+          '两轮结论不一致：${diffs.map((d) => d.toString()).join('；')}',
+        );
+
+  final List<InspectionDiff> diffs;
+}
+
+/// 一次签名：谁 + 本人 4 位密码。仓储层负责校验，界面只负责收集。
+class SignatureDraft {
+  const SignatureDraft({required this.name, required this.pin});
+
+  final String name;
+  final String pin;
+}
+
+/// 一轮验机的提交内容：15 项结论 + 新增附件 + 要删的附件。
+class InspectionDraft {
+  const InspectionDraft({
+    required this.results,
+    this.files = const [],
+    this.removedAttachmentIds = const [],
+  });
+
+  final Map<String, InspectionResult> results;
+  final List<InspectionFileDraft> files;
+  final List<String> removedAttachmentIds;
+}
+
+/// 待写入的验机附件（图片已处理成缩略图，视频 / 文件是原始字节）。
+class InspectionFileDraft {
+  const InspectionFileDraft({
+    required this.stepKey,
+    required this.name,
+    required this.mime,
+    required this.bytes,
+    this.thumb,
+    this.width,
+    this.height,
+  });
+
+  final String stepKey;
+  final String name;
+  final String mime;
+  final Uint8List bytes;
+  final Uint8List? thumb;
+  final int? width;
+  final int? height;
 }
 
 /// 一条成交轮次的草稿（Excel 导入 / 恢复用）。
@@ -180,27 +258,35 @@ class ItemRepository {
     required AttachmentDao attachmentDao,
     required String deviceId,
     Uuid uuid = const Uuid(),
+    InspectionDao? inspectionDao,
+    StaffDao? staffDao,
   }) : _db = db,
        _items = itemDao,
        _attachments = attachmentDao,
+       _inspections = inspectionDao ?? InspectionDao(db),
+       _staff = staffDao ?? StaffDao(db),
        _deviceId = deviceId,
        _uuid = uuid;
 
   final AppDatabase _db;
   final ItemDao _items;
   final AttachmentDao _attachments;
+  final InspectionDao _inspections;
+  final StaffDao _staff;
   final String _deviceId;
   final Uuid _uuid;
 
   Stream<List<ItemListRow>> watchList({
     ItemStatus? status,
     Set<ItemStatus>? statuses,
+    IntakeStage? stage,
     String? keyword,
     DateField? dateField,
     DateRange? range,
   }) => _items.watchList(
     status: status,
     statuses: statuses,
+    stage: stage,
     keyword: keyword,
     dateField: dateField,
     range: range,
@@ -239,13 +325,42 @@ class ItemRepository {
     return ProfitCalculator.aggregate(lines);
   }
 
-  /// 保存商品 + 其费用。整套操作在一个事务里，失败则全部回滚。
-  Future<String> save(ItemDraft draft, List<ExpenseDraft> expenses) async {
+  /// 保存商品 + 其费用 + 一审验机。整套操作在一个事务里，失败则全部回滚。
+  ///
+  /// [inspection] 与 [signature] 通常成对出现：首次提交或改动验机结论 / 附件时，
+  /// 必须由本人签名；只改价格、备注这类资料时不传即可，不会要求签名。
+  Future<String> save(
+    ItemDraft draft,
+    List<ExpenseDraft> expenses, {
+    InspectionDraft? inspection,
+    SignatureDraft? signature,
+    bool enforceIntake = true,
+  }) async {
     final now = DateTime.now();
     final id = draft.id ?? _uuid.v4();
+    final existing = draft.id == null ? null : await _items.findById(id);
+    final plan = await _planIntake(
+      id: id,
+      draft: draft,
+      existing: existing,
+      inspection: inspection,
+      signature: signature,
+      now: now,
+      enforceIntake: enforceIntake,
+    );
 
     await _db.transaction(() async {
-      await _writeItem(id, draft, now);
+      await _writeItem(
+        id,
+        draft,
+        now,
+        status: plan.status,
+        intakeStage: plan.stage,
+        stockBucket: plan.bucket,
+        firstReviewer: plan.firstReviewer,
+        firstReviewedAt: plan.firstReviewedAt,
+        clearSecondSignature: plan.clearSecondSignature,
+      );
 
       // 费用按「全量替换」处理。
       //
@@ -312,9 +427,370 @@ class ItemRepository {
           );
         }
       }
+
+      if (inspection != null) {
+        await _inspections.replaceStage(
+          id,
+          InspectionStage.first,
+          inspection.results,
+          deviceId: _deviceId,
+          now: now,
+        );
+        await _applyFiles(id, InspectionStage.first, inspection, now);
+      }
     });
 
     return id;
+  }
+
+  /// 二审提交：写入二审的一轮结论与附件，再比对两轮。
+  ///
+  /// **不一致时也先落二审草稿，再抛 [ReviewMismatchException]** —— 用户明确要求
+  /// 退回/重核不能白填一遍；签名只有在两轮一致时才写入。
+  ///
+  /// 已入库的商品也允许再走一次（单独改二审）：一致就保持已入库并刷新二审签名，
+  /// 不一致就退回待二审（二审签名作废、内容保留）。
+  Future<void> submitSecondReview(
+    String itemId, {
+    required InspectionDraft inspection,
+    required SignatureDraft signature,
+    StockBucket? stockBucket,
+  }) async {
+    final now = DateTime.now();
+    final item = await _items.findById(itemId);
+    if (item == null) throw const IntakeException('商品不存在');
+    if (item.intakeStage == IntakeStage.pendingFirst) {
+      throw const IntakeException('该商品正在等一审重新验机，还不能提交二审');
+    }
+    if (!isPhoneCategory(item.category)) {
+      throw const IntakeException('只有手机需要验机');
+    }
+    final reReview = item.intakeStage == IntakeStage.stocked;
+    final history =
+        item.status == ItemStatus.sold ||
+        item.status == ItemStatus.completed ||
+        item.status == ItemStatus.returned ||
+        item.status == ItemStatus.returnedToSeller ||
+        item.status == ItemStatus.scrapped;
+
+    final incomplete = inspectionError(
+      category: item.category,
+      isNew: false,
+      hasStored: true,
+      results: inspection.results,
+    );
+    if (incomplete != null) throw IntakeException(incomplete);
+
+    await _verifySignature(signature);
+    final reviewer = reviewerError(item.firstReviewer, signature.name);
+    if (reviewer != null) throw IntakeException(reviewer);
+
+    final first = await _inspections.resultsOf(
+      itemId,
+      InspectionStage.first,
+    );
+    if (first.isEmpty) {
+      throw const IntakeException('还没有一审记录，不能提交二审');
+    }
+
+    await _db.transaction(() async {
+      await _inspections.replaceStage(
+        itemId,
+        InspectionStage.second,
+        inspection.results,
+        deviceId: _deviceId,
+        now: now,
+      );
+      await _applyFiles(itemId, InspectionStage.second, inspection, now);
+    });
+
+    final diffs = inspectionDiffs(first, inspection.results);
+    if (diffs.isNotEmpty) {
+      if (reReview && !history) {
+        // 单独改二审改成和一审不一致：不能保持已入库，退回待二审等两边对齐。
+        await (_db.update(_db.items)..where((t) => t.id.equals(itemId))).write(
+          ItemsCompanion(
+            intakeStage: const Value(IntakeStage.pendingSecond),
+            secondReviewer: const Value(null),
+            secondReviewedAt: const Value(null),
+            status: item.status == ItemStatus.listed
+                ? const Value(ItemStatus.inStock)
+                : const Value.absent(),
+            updatedAt: Value(now),
+          ),
+        );
+      }
+      throw ReviewMismatchException(diffs);
+    }
+
+    await (_db.update(_db.items)..where((t) => t.id.equals(itemId))).write(
+      ItemsCompanion(
+        intakeStage: const Value(IntakeStage.stocked),
+        secondReviewer: Value(signature.name),
+        secondReviewedAt: Value(now),
+        // 二审把库定稿：不指定就按两轮一致的结论推导。
+        stockBucket: Value(stockBucket ?? defaultBucket(inspection.results)),
+        updatedAt: Value(now),
+      ),
+    );
+  }
+
+  /// 单独修改一审：重新写一审的结论与附件，并由一审人签名。
+  ///
+  /// 保存后商品一律退回「待二审」—— 一审的结论变了，上一轮二审背书的是旧结论。
+  /// 二审已填的内容保留，只把二审签名作废。
+  Future<void> submitFirstReview(
+    String itemId, {
+    required InspectionDraft inspection,
+    required SignatureDraft signature,
+  }) async {
+    final now = DateTime.now();
+    final item = await _items.findById(itemId);
+    if (item == null) throw const IntakeException('商品不存在');
+    if (!isPhoneCategory(item.category)) {
+      throw const IntakeException('只有手机需要验机');
+    }
+    final incomplete = inspectionError(
+      category: item.category,
+      isNew: false,
+      hasStored: true,
+      results: inspection.results,
+    );
+    if (incomplete != null) throw IntakeException(incomplete);
+    await _verifySignature(signature);
+
+    await _db.transaction(() async {
+      await _inspections.replaceStage(
+        itemId,
+        InspectionStage.first,
+        inspection.results,
+        deviceId: _deviceId,
+        now: now,
+      );
+      await _applyFiles(itemId, InspectionStage.first, inspection, now);
+    });
+
+    // 已卖出 / 退货 / 报废属于历史交易：补录一审只留签名，不倒退入库状态。
+    final history =
+        item.status == ItemStatus.sold ||
+        item.status == ItemStatus.completed ||
+        item.status == ItemStatus.returned ||
+        item.status == ItemStatus.returnedToSeller ||
+        item.status == ItemStatus.scrapped;
+    var stage = intakeStageAfter(
+      stage: item.intakeStage,
+      inspectionChanged: true,
+      status: item.status,
+    );
+    if (item.intakeStage == IntakeStage.pendingFirst) {
+      stage = IntakeStage.pendingSecond;
+    }
+    final status = !history && item.status == ItemStatus.listed
+        ? ItemStatus.inStock
+        : item.status;
+    final clearSecond = !history && stage == IntakeStage.pendingSecond;
+    await (_db.update(_db.items)..where((t) => t.id.equals(itemId))).write(
+      ItemsCompanion(
+        intakeStage: Value(stage),
+        firstReviewer: Value(signature.name),
+        firstReviewedAt: Value(now),
+        secondReviewer: clearSecond ? const Value(null) : const Value.absent(),
+        secondReviewedAt: clearSecond
+            ? const Value(null)
+            : const Value.absent(),
+        status: Value(status),
+        updatedAt: Value(now),
+      ),
+    );
+  }
+
+  /// 退回一审重验：只清二审签名，**不清**二审已填的结论与附件。
+  Future<void> backToFirstReview(String itemId) async {
+    final now = DateTime.now();
+    final item = await _items.findById(itemId);
+    if (item == null) throw const IntakeException('商品不存在');
+    if (item.intakeStage != IntakeStage.pendingSecond) {
+      throw const IntakeException('只有待二审的商品才能退回一审');
+    }
+    await (_db.update(_db.items)..where((t) => t.id.equals(itemId))).write(
+      ItemsCompanion(
+        intakeStage: const Value(IntakeStage.pendingFirst),
+        secondReviewer: const Value(null),
+        secondReviewedAt: const Value(null),
+        updatedAt: Value(now),
+      ),
+    );
+  }
+
+  /// 一次保存的入库计划：状态、库、签名、是否作废二审签名。
+  Future<_IntakePlan> _planIntake({
+    required String id,
+    required ItemDraft draft,
+    required Item? existing,
+    required InspectionDraft? inspection,
+    required SignatureDraft? signature,
+    required DateTime now,
+    bool enforceIntake = true,
+  }) async {
+    final old = existing;
+    final isNew = old == null;
+    final phone = isPhoneCategory(draft.category);
+
+    // 表格导入 / 恢复走的路径：不校验签名与 15 项，阶段与库按表里给的来。
+    if (!enforceIntake) {
+      return _IntakePlan(
+        stage: draft.intakeStage ?? old?.intakeStage ?? IntakeStage.stocked,
+        status: draft.status,
+        bucket: draft.stockBucket,
+        firstReviewer: null,
+        firstReviewedAt: null,
+        clearSecondSignature: false,
+      );
+    }
+    final stored = old == null
+        ? const <String, InspectionResult>{}
+        : await _inspections.resultsOf(id, InspectionStage.first);
+    final hasStored = old != null && await _inspections.hasAny(id);
+
+    final error = inspectionError(
+      category: draft.category,
+      isNew: isNew,
+      hasStored: hasStored,
+      results: inspection?.results ?? stored,
+    );
+    if (error != null) throw IntakeException(error);
+
+    final changed =
+        inspection != null &&
+        (isNew ||
+            !_sameResults(stored, inspection.results) ||
+            inspection.files.isNotEmpty ||
+            inspection.removedAttachmentIds.isNotEmpty);
+
+    // 退回一审后，哪怕内容一个字没改，重填一遍也必须重新签名才会回到待二审。
+    final reSign =
+        old != null &&
+        old.intakeStage == IntakeStage.pendingFirst &&
+        inspection != null;
+
+    if (phone && (changed || reSign)) {
+      if (signature == null) {
+        throw const IntakeException('改动验机需要本人签名');
+      }
+      await _verifySignature(signature);
+    }
+
+    var stage = old == null
+        ? (phone ? IntakeStage.pendingSecond : IntakeStage.stocked)
+        : intakeStageAfter(
+            stage: old.intakeStage,
+            inspectionChanged: changed,
+            status: draft.status,
+          );
+    if (reSign && signature != null) {
+      // 一审重签：回到待二审。
+      stage = IntakeStage.pendingSecond;
+    }
+
+    var status = draft.status;
+    var clearSecond = false;
+    if (old != null && changed) {
+      if (old.intakeStage == IntakeStage.stocked &&
+          stage == IntakeStage.pendingSecond) {
+        clearSecond = true;
+        if (old.status == ItemStatus.listed) {
+          // 待二审商品不允许停在「已上架」。
+          status = ItemStatus.inStock;
+        }
+      } else if (old.intakeStage == IntakeStage.pendingSecond) {
+        // 二审还没签成，改基准一样要让「已签」失效（本来就没有）。
+        clearSecond = true;
+      }
+    }
+
+    final bucket =
+        draft.stockBucket ??
+        (isNew && phone ? defaultBucket(inspection?.results ?? stored) : null);
+
+    final signed = phone && inspection != null && signature != null;
+    return _IntakePlan(
+      stage: stage,
+      status: status,
+      bucket: bucket,
+      firstReviewer: signed ? signature.name : null,
+      firstReviewedAt: signed ? now : null,
+      clearSecondSignature: clearSecond,
+    );
+  }
+
+  Future<void> _verifySignature(SignatureDraft signature) async {
+    final staff = await _staff.all();
+    final matches = staff.where((s) => s.name == signature.name).toList();
+    if (matches.isEmpty) {
+      throw IntakeException('签名「${signature.name}」不在人员名单里');
+    }
+    final record = matches.first;
+    if (record.pinHash == null) {
+      throw IntakeException('${record.name} 还没设置密码');
+    }
+    if (!await _staff.verify(record, signature.pin)) {
+      throw const IntakeException('密码不对');
+    }
+  }
+
+  bool _sameResults(
+    Map<String, InspectionResult> a,
+    Map<String, InspectionResult> b,
+  ) {
+    if (a.length != b.length) return false;
+    for (final entry in a.entries) {
+      if (b[entry.key] != entry.value) return false;
+    }
+    return true;
+  }
+
+  /// 写入某一轮的新增附件，并软删用户删掉的附件。
+  Future<void> _applyFiles(
+    String itemId,
+    InspectionStage stage,
+    InspectionDraft inspection,
+    DateTime now,
+  ) async {
+    for (final id in inspection.removedAttachmentIds) {
+      await _attachments.softDelete(id, now: now);
+    }
+    for (final file in inspection.files) {
+      await _attachments.insert(
+        AttachmentsCompanion(
+          id: Value(_uuid.v4()),
+          itemId: Value(itemId),
+          role: const Value(AttachmentRole.inspection),
+          mime: Value(file.mime),
+          bytes: Value(file.bytes),
+          thumb: file.thumb == null
+              ? const Value(null)
+              : Value(file.thumb),
+          width: Value(file.width),
+          height: Value(file.height),
+          sizeBytes: Value(file.bytes.length),
+          stepKey: Value(file.stepKey),
+          stage: Value(stage),
+          createdAt: Value(now),
+          updatedAt: Value(now),
+          deviceId: Value(_deviceId),
+        ),
+      );
+    }
+  }
+
+  /// 只有「已入库 + 正常库」才允许上架 / 卖出。
+  void _ensureSellable(Item item) {
+    if (item.intakeStage != IntakeStage.stocked) {
+      throw const IntakeException('该商品还没完成二审，不能上架或卖出');
+    }
+    if (item.stockBucket != StockBucket.normal) {
+      throw const IntakeException('风险库的商品不能上架或卖出，需重新验机并完成二审转为正常库');
+    }
   }
 
   /// 商品行的 upsert。save / restoreItem 共用，避免两条写入路径慢慢漂移。
@@ -322,7 +798,17 @@ class ItemRepository {
   /// id 非空不等于「编辑」：导表时 parse 会给新行分配 uuid，编辑页也可能
   /// 带着一个已被清空的 id 进来。只认 draft.id 会把它们全当成编辑，
   /// update 0 行后仍然报成功，用户看到「已写入 1 件」但列表里空空如也。
-  Future<void> _writeItem(String id, ItemDraft draft, DateTime now) async {
+  Future<void> _writeItem(
+    String id,
+    ItemDraft draft,
+    DateTime now, {
+    ItemStatus? status,
+    IntakeStage? intakeStage,
+    StockBucket? stockBucket,
+    String? firstReviewer,
+    DateTime? firstReviewedAt,
+    bool clearSecondSignature = false,
+  }) async {
     final companion = ItemsCompanion(
       id: Value(id),
       title: Value(draft.title),
@@ -333,7 +819,7 @@ class ItemRepository {
       color: Value(draft.color),
       conditionBought: Value(draft.conditionBought),
       conditionSold: Value(draft.conditionSold),
-      status: Value(draft.status),
+      status: Value(status ?? draft.status),
       sourcePlatform: Value(draft.sourcePlatform),
       buyDate: Value(draft.buyDate),
       buyPriceCents: Value(draft.buyPriceCents),
@@ -355,6 +841,28 @@ class ItemRepository {
       refundReceived: Value(draft.refundReceived),
       returnedAt: Value(draft.returnedAt),
       returnNote: Value(draft.returnNote),
+      // 入库：null 一律「不指定」，插入走列默认值、更新保留原值。
+      stockBucket: (stockBucket ?? draft.stockBucket) == null
+          ? const Value.absent()
+          : Value(stockBucket ?? draft.stockBucket!),
+      intakeStage: (intakeStage ?? draft.intakeStage) == null
+          ? const Value.absent()
+          : Value(intakeStage ?? draft.intakeStage!),
+      firstReviewer: (firstReviewer ?? draft.firstReviewer) == null
+          ? const Value.absent()
+          : Value(firstReviewer ?? draft.firstReviewer),
+      firstReviewedAt: firstReviewedAt == null
+          ? const Value.absent()
+          : Value(firstReviewedAt),
+      // 改动验机基准时二审签名作废；内容（结论与附件）保留。
+      secondReviewer: clearSecondSignature
+          ? const Value(null)
+          : (draft.secondReviewer == null
+                ? const Value.absent()
+                : Value(draft.secondReviewer)),
+      secondReviewedAt: clearSecondSignature
+          ? const Value(null)
+          : const Value.absent(),
       createdAt: Value(now),
       updatedAt: Value(now),
       deviceId: Value(_deviceId),
@@ -552,6 +1060,7 @@ class ItemRepository {
     if (item.status != ItemStatus.inStock && item.status != ItemStatus.listed) {
       throw StateError('只有在库/已上架的商品能标记卖出');
     }
+    _ensureSellable(item);
     await (_db.update(_db.items)..where((t) => t.id.equals(itemId))).write(
       ItemsCompanion(
         status: const Value(ItemStatus.sold),
@@ -659,6 +1168,44 @@ class ItemRepository {
     );
   }
 
+  /// 风险库机器**退货给卖家**。
+  ///
+  /// 风险库 = 要退掉的机器：不卖，原路退回。这里的退款是**卖家退给我们**的钱，
+  /// 亏损口径 = 退款 − 买入 − 费用 − 售后；买进后花的运费、维修费照样进了结亏损。
+  Future<void> markReturnedToSeller(
+    String itemId, {
+    required int refundCents,
+    bool refundReceived = false,
+    String? note,
+  }) async {
+    final now = DateTime.now();
+    final item = await _items.findById(itemId);
+    if (item == null) throw const IntakeException('商品不存在');
+    if (item.stockBucket != StockBucket.risk) {
+      throw const IntakeException('只有风险库的商品需要退货给卖家');
+    }
+    if (item.status != ItemStatus.inStock && item.status != ItemStatus.listed) {
+      throw const IntakeException('只有在库 / 已上架的商品能退货给卖家');
+    }
+    if (refundCents < 0 || refundCents > item.buyPriceCents) {
+      throw const IntakeException('退款金额必须在 0 与买入价之间');
+    }
+
+    await (_db.update(_db.items)..where((t) => t.id.equals(itemId))).write(
+      ItemsCompanion(
+        status: const Value(ItemStatus.returnedToSeller),
+        // 从没卖出过：卖价与卖出日期保持为空，利润按「退货款 − 成本」算。
+        sellPriceCents: const Value(null),
+        sellDate: const Value(null),
+        refundCents: Value(refundCents),
+        refundReceived: Value(refundReceived),
+        returnedAt: Value(now),
+        returnNote: Value(note),
+        updatedAt: Value(now),
+      ),
+    );
+  }
+
   /// 记一笔售后（维修 / 赠送 / 其他）。
   ///
   /// v10 起售后只挂商品，不再挂轮次。
@@ -707,6 +1254,9 @@ class ItemRepository {
   /// 标记为已上架（挂出去卖，但还没卖掉）。仍在途，算资金占用不算利润。
   Future<void> markListed(String itemId) async {
     final now = DateTime.now();
+    final item = await _items.findById(itemId);
+    if (item == null) throw StateError('商品不存在：$itemId');
+    _ensureSellable(item);
     await (_db.update(_db.items)..where((t) => t.id.equals(itemId))).write(
       ItemsCompanion(
         status: const Value(ItemStatus.listed),
@@ -811,4 +1361,22 @@ class ItemRepository {
 
   Future<Uint8List?> thumbImage(String attachmentId) =>
       _attachments.thumbOf(attachmentId);
+}
+/// 一次保存算出来的入库计划（内部用）。
+class _IntakePlan {
+  const _IntakePlan({
+    required this.stage,
+    required this.status,
+    required this.bucket,
+    required this.firstReviewer,
+    required this.firstReviewedAt,
+    required this.clearSecondSignature,
+  });
+
+  final IntakeStage stage;
+  final ItemStatus status;
+  final StockBucket? bucket;
+  final String? firstReviewer;
+  final DateTime? firstReviewedAt;
+  final bool clearSecondSignature;
 }

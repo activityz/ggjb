@@ -382,6 +382,72 @@ class $ItemsTable extends Items with TableInfo<$ItemsTable, Item> {
     requiredDuringInsert: false,
   );
   @override
+  late final GeneratedColumnWithTypeConverter<StockBucket, String> stockBucket =
+      GeneratedColumn<String>(
+        'stock_bucket',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant('normal'),
+      ).withConverter<StockBucket>($ItemsTable.$converterstockBucket);
+  @override
+  late final GeneratedColumnWithTypeConverter<IntakeStage, String> intakeStage =
+      GeneratedColumn<String>(
+        'intake_stage',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant('stocked'),
+      ).withConverter<IntakeStage>($ItemsTable.$converterintakeStage);
+  static const VerificationMeta _firstReviewerMeta = const VerificationMeta(
+    'firstReviewer',
+  );
+  @override
+  late final GeneratedColumn<String> firstReviewer = GeneratedColumn<String>(
+    'first_reviewer',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _firstReviewedAtMeta = const VerificationMeta(
+    'firstReviewedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> firstReviewedAt =
+      GeneratedColumn<DateTime>(
+        'first_reviewed_at',
+        aliasedName,
+        true,
+        type: DriftSqlType.dateTime,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _secondReviewerMeta = const VerificationMeta(
+    'secondReviewer',
+  );
+  @override
+  late final GeneratedColumn<String> secondReviewer = GeneratedColumn<String>(
+    'second_reviewer',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _secondReviewedAtMeta = const VerificationMeta(
+    'secondReviewedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> secondReviewedAt =
+      GeneratedColumn<DateTime>(
+        'second_reviewed_at',
+        aliasedName,
+        true,
+        type: DriftSqlType.dateTime,
+        requiredDuringInsert: false,
+      );
+  @override
   List<GeneratedColumn> get $columns => [
     id,
     title,
@@ -418,6 +484,12 @@ class $ItemsTable extends Items with TableInfo<$ItemsTable, Item> {
     refundReceived,
     returnedAt,
     returnNote,
+    stockBucket,
+    intakeStage,
+    firstReviewer,
+    firstReviewedAt,
+    secondReviewer,
+    secondReviewedAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -683,6 +755,42 @@ class $ItemsTable extends Items with TableInfo<$ItemsTable, Item> {
         returnNote.isAcceptableOrUnknown(data['return_note']!, _returnNoteMeta),
       );
     }
+    if (data.containsKey('first_reviewer')) {
+      context.handle(
+        _firstReviewerMeta,
+        firstReviewer.isAcceptableOrUnknown(
+          data['first_reviewer']!,
+          _firstReviewerMeta,
+        ),
+      );
+    }
+    if (data.containsKey('first_reviewed_at')) {
+      context.handle(
+        _firstReviewedAtMeta,
+        firstReviewedAt.isAcceptableOrUnknown(
+          data['first_reviewed_at']!,
+          _firstReviewedAtMeta,
+        ),
+      );
+    }
+    if (data.containsKey('second_reviewer')) {
+      context.handle(
+        _secondReviewerMeta,
+        secondReviewer.isAcceptableOrUnknown(
+          data['second_reviewer']!,
+          _secondReviewerMeta,
+        ),
+      );
+    }
+    if (data.containsKey('second_reviewed_at')) {
+      context.handle(
+        _secondReviewedAtMeta,
+        secondReviewedAt.isAcceptableOrUnknown(
+          data['second_reviewed_at']!,
+          _secondReviewedAtMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -836,6 +944,34 @@ class $ItemsTable extends Items with TableInfo<$ItemsTable, Item> {
         DriftSqlType.string,
         data['${effectivePrefix}return_note'],
       ),
+      stockBucket: $ItemsTable.$converterstockBucket.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}stock_bucket'],
+        )!,
+      ),
+      intakeStage: $ItemsTable.$converterintakeStage.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}intake_stage'],
+        )!,
+      ),
+      firstReviewer: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}first_reviewer'],
+      ),
+      firstReviewedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}first_reviewed_at'],
+      ),
+      secondReviewer: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}second_reviewer'],
+      ),
+      secondReviewedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}second_reviewed_at'],
+      ),
     );
   }
 
@@ -848,6 +984,10 @@ class $ItemsTable extends Items with TableInfo<$ItemsTable, Item> {
       const ItemStatusConverter();
   static TypeConverter<WarrantyStatus, String> $converterwarrantyStatus =
       const WarrantyStatusConverter();
+  static TypeConverter<StockBucket, String> $converterstockBucket =
+      const StockBucketConverter();
+  static TypeConverter<IntakeStage, String> $converterintakeStage =
+      const IntakeStageConverter();
 }
 
 class Item extends DataClass implements Insertable<Item> {
@@ -942,6 +1082,28 @@ class Item extends DataClass implements Insertable<Item> {
 
   /// 退货备注。
   final String? returnNote;
+
+  /// 库归属：正常库 / 风险库。只有「已入库 + 正常库」才允许上架与卖出。
+  ///
+  /// 带常量默认值而不是可空：老库升级后旧行读出来就是正常库，与新建库一致；
+  /// 做成可空会让读端到处判 null，而「没有库」在业务上不存在。
+  final StockBucket stockBucket;
+
+  /// 入库阶段：待一审 / 待二审 / 已入库。
+  ///
+  /// 老数据一律 `stocked` —— 它们本来就在库存里，不能被新规则倒退回待审。
+  final IntakeStage intakeStage;
+
+  /// 一审签名人与时间（签名存名字文本快照，人员改名不回写历史）。
+  final String? firstReviewer;
+  final DateTime? firstReviewedAt;
+
+  /// 二审签名人与时间。二审通过且两轮一致时才有值。
+  ///
+  /// 二审的**结论**可以比签名更早存在（草稿、退回重验后待改）：
+  /// 是否「已签」只看这一列有没有值，作废签名时不清内容。
+  final String? secondReviewer;
+  final DateTime? secondReviewedAt;
   const Item({
     required this.id,
     required this.title,
@@ -978,6 +1140,12 @@ class Item extends DataClass implements Insertable<Item> {
     required this.refundReceived,
     this.returnedAt,
     this.returnNote,
+    required this.stockBucket,
+    required this.intakeStage,
+    this.firstReviewer,
+    this.firstReviewedAt,
+    this.secondReviewer,
+    this.secondReviewedAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1077,6 +1245,28 @@ class Item extends DataClass implements Insertable<Item> {
     if (!nullToAbsent || returnNote != null) {
       map['return_note'] = Variable<String>(returnNote);
     }
+    {
+      map['stock_bucket'] = Variable<String>(
+        $ItemsTable.$converterstockBucket.toSql(stockBucket),
+      );
+    }
+    {
+      map['intake_stage'] = Variable<String>(
+        $ItemsTable.$converterintakeStage.toSql(intakeStage),
+      );
+    }
+    if (!nullToAbsent || firstReviewer != null) {
+      map['first_reviewer'] = Variable<String>(firstReviewer);
+    }
+    if (!nullToAbsent || firstReviewedAt != null) {
+      map['first_reviewed_at'] = Variable<DateTime>(firstReviewedAt);
+    }
+    if (!nullToAbsent || secondReviewer != null) {
+      map['second_reviewer'] = Variable<String>(secondReviewer);
+    }
+    if (!nullToAbsent || secondReviewedAt != null) {
+      map['second_reviewed_at'] = Variable<DateTime>(secondReviewedAt);
+    }
     return map;
   }
 
@@ -1165,6 +1355,20 @@ class Item extends DataClass implements Insertable<Item> {
       returnNote: returnNote == null && nullToAbsent
           ? const Value.absent()
           : Value(returnNote),
+      stockBucket: Value(stockBucket),
+      intakeStage: Value(intakeStage),
+      firstReviewer: firstReviewer == null && nullToAbsent
+          ? const Value.absent()
+          : Value(firstReviewer),
+      firstReviewedAt: firstReviewedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(firstReviewedAt),
+      secondReviewer: secondReviewer == null && nullToAbsent
+          ? const Value.absent()
+          : Value(secondReviewer),
+      secondReviewedAt: secondReviewedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(secondReviewedAt),
     );
   }
 
@@ -1215,6 +1419,14 @@ class Item extends DataClass implements Insertable<Item> {
       refundReceived: serializer.fromJson<bool>(json['refundReceived']),
       returnedAt: serializer.fromJson<DateTime?>(json['returnedAt']),
       returnNote: serializer.fromJson<String?>(json['returnNote']),
+      stockBucket: serializer.fromJson<StockBucket>(json['stockBucket']),
+      intakeStage: serializer.fromJson<IntakeStage>(json['intakeStage']),
+      firstReviewer: serializer.fromJson<String?>(json['firstReviewer']),
+      firstReviewedAt: serializer.fromJson<DateTime?>(json['firstReviewedAt']),
+      secondReviewer: serializer.fromJson<String?>(json['secondReviewer']),
+      secondReviewedAt: serializer.fromJson<DateTime?>(
+        json['secondReviewedAt'],
+      ),
     );
   }
   @override
@@ -1258,6 +1470,12 @@ class Item extends DataClass implements Insertable<Item> {
       'refundReceived': serializer.toJson<bool>(refundReceived),
       'returnedAt': serializer.toJson<DateTime?>(returnedAt),
       'returnNote': serializer.toJson<String?>(returnNote),
+      'stockBucket': serializer.toJson<StockBucket>(stockBucket),
+      'intakeStage': serializer.toJson<IntakeStage>(intakeStage),
+      'firstReviewer': serializer.toJson<String?>(firstReviewer),
+      'firstReviewedAt': serializer.toJson<DateTime?>(firstReviewedAt),
+      'secondReviewer': serializer.toJson<String?>(secondReviewer),
+      'secondReviewedAt': serializer.toJson<DateTime?>(secondReviewedAt),
     };
   }
 
@@ -1297,6 +1515,12 @@ class Item extends DataClass implements Insertable<Item> {
     bool? refundReceived,
     Value<DateTime?> returnedAt = const Value.absent(),
     Value<String?> returnNote = const Value.absent(),
+    StockBucket? stockBucket,
+    IntakeStage? intakeStage,
+    Value<String?> firstReviewer = const Value.absent(),
+    Value<DateTime?> firstReviewedAt = const Value.absent(),
+    Value<String?> secondReviewer = const Value.absent(),
+    Value<DateTime?> secondReviewedAt = const Value.absent(),
   }) => Item(
     id: id ?? this.id,
     title: title ?? this.title,
@@ -1351,6 +1575,20 @@ class Item extends DataClass implements Insertable<Item> {
     refundReceived: refundReceived ?? this.refundReceived,
     returnedAt: returnedAt.present ? returnedAt.value : this.returnedAt,
     returnNote: returnNote.present ? returnNote.value : this.returnNote,
+    stockBucket: stockBucket ?? this.stockBucket,
+    intakeStage: intakeStage ?? this.intakeStage,
+    firstReviewer: firstReviewer.present
+        ? firstReviewer.value
+        : this.firstReviewer,
+    firstReviewedAt: firstReviewedAt.present
+        ? firstReviewedAt.value
+        : this.firstReviewedAt,
+    secondReviewer: secondReviewer.present
+        ? secondReviewer.value
+        : this.secondReviewer,
+    secondReviewedAt: secondReviewedAt.present
+        ? secondReviewedAt.value
+        : this.secondReviewedAt,
   );
   Item copyWithCompanion(ItemsCompanion data) {
     return Item(
@@ -1425,6 +1663,24 @@ class Item extends DataClass implements Insertable<Item> {
       returnNote: data.returnNote.present
           ? data.returnNote.value
           : this.returnNote,
+      stockBucket: data.stockBucket.present
+          ? data.stockBucket.value
+          : this.stockBucket,
+      intakeStage: data.intakeStage.present
+          ? data.intakeStage.value
+          : this.intakeStage,
+      firstReviewer: data.firstReviewer.present
+          ? data.firstReviewer.value
+          : this.firstReviewer,
+      firstReviewedAt: data.firstReviewedAt.present
+          ? data.firstReviewedAt.value
+          : this.firstReviewedAt,
+      secondReviewer: data.secondReviewer.present
+          ? data.secondReviewer.value
+          : this.secondReviewer,
+      secondReviewedAt: data.secondReviewedAt.present
+          ? data.secondReviewedAt.value
+          : this.secondReviewedAt,
     );
   }
 
@@ -1465,7 +1721,13 @@ class Item extends DataClass implements Insertable<Item> {
           ..write('refundCents: $refundCents, ')
           ..write('refundReceived: $refundReceived, ')
           ..write('returnedAt: $returnedAt, ')
-          ..write('returnNote: $returnNote')
+          ..write('returnNote: $returnNote, ')
+          ..write('stockBucket: $stockBucket, ')
+          ..write('intakeStage: $intakeStage, ')
+          ..write('firstReviewer: $firstReviewer, ')
+          ..write('firstReviewedAt: $firstReviewedAt, ')
+          ..write('secondReviewer: $secondReviewer, ')
+          ..write('secondReviewedAt: $secondReviewedAt')
           ..write(')'))
         .toString();
   }
@@ -1507,6 +1769,12 @@ class Item extends DataClass implements Insertable<Item> {
     refundReceived,
     returnedAt,
     returnNote,
+    stockBucket,
+    intakeStage,
+    firstReviewer,
+    firstReviewedAt,
+    secondReviewer,
+    secondReviewedAt,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -1546,7 +1814,13 @@ class Item extends DataClass implements Insertable<Item> {
           other.refundCents == this.refundCents &&
           other.refundReceived == this.refundReceived &&
           other.returnedAt == this.returnedAt &&
-          other.returnNote == this.returnNote);
+          other.returnNote == this.returnNote &&
+          other.stockBucket == this.stockBucket &&
+          other.intakeStage == this.intakeStage &&
+          other.firstReviewer == this.firstReviewer &&
+          other.firstReviewedAt == this.firstReviewedAt &&
+          other.secondReviewer == this.secondReviewer &&
+          other.secondReviewedAt == this.secondReviewedAt);
 }
 
 class ItemsCompanion extends UpdateCompanion<Item> {
@@ -1585,6 +1859,12 @@ class ItemsCompanion extends UpdateCompanion<Item> {
   final Value<bool> refundReceived;
   final Value<DateTime?> returnedAt;
   final Value<String?> returnNote;
+  final Value<StockBucket> stockBucket;
+  final Value<IntakeStage> intakeStage;
+  final Value<String?> firstReviewer;
+  final Value<DateTime?> firstReviewedAt;
+  final Value<String?> secondReviewer;
+  final Value<DateTime?> secondReviewedAt;
   final Value<int> rowid;
   const ItemsCompanion({
     this.id = const Value.absent(),
@@ -1622,6 +1902,12 @@ class ItemsCompanion extends UpdateCompanion<Item> {
     this.refundReceived = const Value.absent(),
     this.returnedAt = const Value.absent(),
     this.returnNote = const Value.absent(),
+    this.stockBucket = const Value.absent(),
+    this.intakeStage = const Value.absent(),
+    this.firstReviewer = const Value.absent(),
+    this.firstReviewedAt = const Value.absent(),
+    this.secondReviewer = const Value.absent(),
+    this.secondReviewedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ItemsCompanion.insert({
@@ -1660,6 +1946,12 @@ class ItemsCompanion extends UpdateCompanion<Item> {
     this.refundReceived = const Value.absent(),
     this.returnedAt = const Value.absent(),
     this.returnNote = const Value.absent(),
+    this.stockBucket = const Value.absent(),
+    this.intakeStage = const Value.absent(),
+    this.firstReviewer = const Value.absent(),
+    this.firstReviewedAt = const Value.absent(),
+    this.secondReviewer = const Value.absent(),
+    this.secondReviewedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        title = Value(title),
@@ -1703,6 +1995,12 @@ class ItemsCompanion extends UpdateCompanion<Item> {
     Expression<bool>? refundReceived,
     Expression<DateTime>? returnedAt,
     Expression<String>? returnNote,
+    Expression<String>? stockBucket,
+    Expression<String>? intakeStage,
+    Expression<String>? firstReviewer,
+    Expression<DateTime>? firstReviewedAt,
+    Expression<String>? secondReviewer,
+    Expression<DateTime>? secondReviewedAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1743,6 +2041,12 @@ class ItemsCompanion extends UpdateCompanion<Item> {
       if (refundReceived != null) 'refund_received': refundReceived,
       if (returnedAt != null) 'returned_at': returnedAt,
       if (returnNote != null) 'return_note': returnNote,
+      if (stockBucket != null) 'stock_bucket': stockBucket,
+      if (intakeStage != null) 'intake_stage': intakeStage,
+      if (firstReviewer != null) 'first_reviewer': firstReviewer,
+      if (firstReviewedAt != null) 'first_reviewed_at': firstReviewedAt,
+      if (secondReviewer != null) 'second_reviewer': secondReviewer,
+      if (secondReviewedAt != null) 'second_reviewed_at': secondReviewedAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1783,6 +2087,12 @@ class ItemsCompanion extends UpdateCompanion<Item> {
     Value<bool>? refundReceived,
     Value<DateTime?>? returnedAt,
     Value<String?>? returnNote,
+    Value<StockBucket>? stockBucket,
+    Value<IntakeStage>? intakeStage,
+    Value<String?>? firstReviewer,
+    Value<DateTime?>? firstReviewedAt,
+    Value<String?>? secondReviewer,
+    Value<DateTime?>? secondReviewedAt,
     Value<int>? rowid,
   }) {
     return ItemsCompanion(
@@ -1822,6 +2132,12 @@ class ItemsCompanion extends UpdateCompanion<Item> {
       refundReceived: refundReceived ?? this.refundReceived,
       returnedAt: returnedAt ?? this.returnedAt,
       returnNote: returnNote ?? this.returnNote,
+      stockBucket: stockBucket ?? this.stockBucket,
+      intakeStage: intakeStage ?? this.intakeStage,
+      firstReviewer: firstReviewer ?? this.firstReviewer,
+      firstReviewedAt: firstReviewedAt ?? this.firstReviewedAt,
+      secondReviewer: secondReviewer ?? this.secondReviewer,
+      secondReviewedAt: secondReviewedAt ?? this.secondReviewedAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1942,6 +2258,28 @@ class ItemsCompanion extends UpdateCompanion<Item> {
     if (returnNote.present) {
       map['return_note'] = Variable<String>(returnNote.value);
     }
+    if (stockBucket.present) {
+      map['stock_bucket'] = Variable<String>(
+        $ItemsTable.$converterstockBucket.toSql(stockBucket.value),
+      );
+    }
+    if (intakeStage.present) {
+      map['intake_stage'] = Variable<String>(
+        $ItemsTable.$converterintakeStage.toSql(intakeStage.value),
+      );
+    }
+    if (firstReviewer.present) {
+      map['first_reviewer'] = Variable<String>(firstReviewer.value);
+    }
+    if (firstReviewedAt.present) {
+      map['first_reviewed_at'] = Variable<DateTime>(firstReviewedAt.value);
+    }
+    if (secondReviewer.present) {
+      map['second_reviewer'] = Variable<String>(secondReviewer.value);
+    }
+    if (secondReviewedAt.present) {
+      map['second_reviewed_at'] = Variable<DateTime>(secondReviewedAt.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1986,6 +2324,12 @@ class ItemsCompanion extends UpdateCompanion<Item> {
           ..write('refundReceived: $refundReceived, ')
           ..write('returnedAt: $returnedAt, ')
           ..write('returnNote: $returnNote, ')
+          ..write('stockBucket: $stockBucket, ')
+          ..write('intakeStage: $intakeStage, ')
+          ..write('firstReviewer: $firstReviewer, ')
+          ..write('firstReviewedAt: $firstReviewedAt, ')
+          ..write('secondReviewer: $secondReviewer, ')
+          ..write('secondReviewedAt: $secondReviewedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -2837,6 +3181,26 @@ class $AttachmentsTable extends Attachments
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _stepKeyMeta = const VerificationMeta(
+    'stepKey',
+  );
+  @override
+  late final GeneratedColumn<String> stepKey = GeneratedColumn<String>(
+    'step_key',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  late final GeneratedColumnWithTypeConverter<InspectionStage?, String> stage =
+      GeneratedColumn<String>(
+        'stage',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      ).withConverter<InspectionStage?>($AttachmentsTable.$converterstagen);
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -2852,6 +3216,8 @@ class $AttachmentsTable extends Attachments
     updatedAt,
     deletedAt,
     deviceId,
+    stepKey,
+    stage,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -2946,6 +3312,12 @@ class $AttachmentsTable extends Attachments
     } else if (isInserting) {
       context.missing(_deviceIdMeta);
     }
+    if (data.containsKey('step_key')) {
+      context.handle(
+        _stepKeyMeta,
+        stepKey.isAcceptableOrUnknown(data['step_key']!, _stepKeyMeta),
+      );
+    }
     return context;
   }
 
@@ -3009,6 +3381,16 @@ class $AttachmentsTable extends Attachments
         DriftSqlType.string,
         data['${effectivePrefix}device_id'],
       )!,
+      stepKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}step_key'],
+      ),
+      stage: $AttachmentsTable.$converterstagen.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}stage'],
+        ),
+      ),
     );
   }
 
@@ -3019,6 +3401,10 @@ class $AttachmentsTable extends Attachments
 
   static TypeConverter<AttachmentRole, String> $converterrole =
       const AttachmentRoleConverter();
+  static TypeConverter<InspectionStage, String> $converterstage =
+      const InspectionStageConverter();
+  static TypeConverter<InspectionStage?, String?> $converterstagen =
+      NullAwareTypeConverter.wrap($converterstage);
 }
 
 class Attachment extends DataClass implements Insertable<Attachment> {
@@ -3035,6 +3421,12 @@ class Attachment extends DataClass implements Insertable<Attachment> {
   final DateTime updatedAt;
   final DateTime? deletedAt;
   final String deviceId;
+
+  /// 验机步骤键；null = 普通图片（现状不变）。
+  final String? stepKey;
+
+  /// 属于哪一轮验机；null = 非验机附件。两轮的附件互不覆盖。
+  final InspectionStage? stage;
   const Attachment({
     required this.id,
     required this.itemId,
@@ -3049,6 +3441,8 @@ class Attachment extends DataClass implements Insertable<Attachment> {
     required this.updatedAt,
     this.deletedAt,
     required this.deviceId,
+    this.stepKey,
+    this.stage,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -3078,6 +3472,14 @@ class Attachment extends DataClass implements Insertable<Attachment> {
       map['deleted_at'] = Variable<DateTime>(deletedAt);
     }
     map['device_id'] = Variable<String>(deviceId);
+    if (!nullToAbsent || stepKey != null) {
+      map['step_key'] = Variable<String>(stepKey);
+    }
+    if (!nullToAbsent || stage != null) {
+      map['stage'] = Variable<String>(
+        $AttachmentsTable.$converterstagen.toSql(stage),
+      );
+    }
     return map;
   }
 
@@ -3104,6 +3506,12 @@ class Attachment extends DataClass implements Insertable<Attachment> {
           ? const Value.absent()
           : Value(deletedAt),
       deviceId: Value(deviceId),
+      stepKey: stepKey == null && nullToAbsent
+          ? const Value.absent()
+          : Value(stepKey),
+      stage: stage == null && nullToAbsent
+          ? const Value.absent()
+          : Value(stage),
     );
   }
 
@@ -3126,6 +3534,8 @@ class Attachment extends DataClass implements Insertable<Attachment> {
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
       deletedAt: serializer.fromJson<DateTime?>(json['deletedAt']),
       deviceId: serializer.fromJson<String>(json['deviceId']),
+      stepKey: serializer.fromJson<String?>(json['stepKey']),
+      stage: serializer.fromJson<InspectionStage?>(json['stage']),
     );
   }
   @override
@@ -3145,6 +3555,8 @@ class Attachment extends DataClass implements Insertable<Attachment> {
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
       'deletedAt': serializer.toJson<DateTime?>(deletedAt),
       'deviceId': serializer.toJson<String>(deviceId),
+      'stepKey': serializer.toJson<String?>(stepKey),
+      'stage': serializer.toJson<InspectionStage?>(stage),
     };
   }
 
@@ -3162,6 +3574,8 @@ class Attachment extends DataClass implements Insertable<Attachment> {
     DateTime? updatedAt,
     Value<DateTime?> deletedAt = const Value.absent(),
     String? deviceId,
+    Value<String?> stepKey = const Value.absent(),
+    Value<InspectionStage?> stage = const Value.absent(),
   }) => Attachment(
     id: id ?? this.id,
     itemId: itemId ?? this.itemId,
@@ -3176,6 +3590,8 @@ class Attachment extends DataClass implements Insertable<Attachment> {
     updatedAt: updatedAt ?? this.updatedAt,
     deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
     deviceId: deviceId ?? this.deviceId,
+    stepKey: stepKey.present ? stepKey.value : this.stepKey,
+    stage: stage.present ? stage.value : this.stage,
   );
   Attachment copyWithCompanion(AttachmentsCompanion data) {
     return Attachment(
@@ -3192,6 +3608,8 @@ class Attachment extends DataClass implements Insertable<Attachment> {
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
       deviceId: data.deviceId.present ? data.deviceId.value : this.deviceId,
+      stepKey: data.stepKey.present ? data.stepKey.value : this.stepKey,
+      stage: data.stage.present ? data.stage.value : this.stage,
     );
   }
 
@@ -3210,7 +3628,9 @@ class Attachment extends DataClass implements Insertable<Attachment> {
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('deletedAt: $deletedAt, ')
-          ..write('deviceId: $deviceId')
+          ..write('deviceId: $deviceId, ')
+          ..write('stepKey: $stepKey, ')
+          ..write('stage: $stage')
           ..write(')'))
         .toString();
   }
@@ -3230,6 +3650,8 @@ class Attachment extends DataClass implements Insertable<Attachment> {
     updatedAt,
     deletedAt,
     deviceId,
+    stepKey,
+    stage,
   );
   @override
   bool operator ==(Object other) =>
@@ -3247,7 +3669,9 @@ class Attachment extends DataClass implements Insertable<Attachment> {
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt &&
           other.deletedAt == this.deletedAt &&
-          other.deviceId == this.deviceId);
+          other.deviceId == this.deviceId &&
+          other.stepKey == this.stepKey &&
+          other.stage == this.stage);
 }
 
 class AttachmentsCompanion extends UpdateCompanion<Attachment> {
@@ -3264,6 +3688,8 @@ class AttachmentsCompanion extends UpdateCompanion<Attachment> {
   final Value<DateTime> updatedAt;
   final Value<DateTime?> deletedAt;
   final Value<String> deviceId;
+  final Value<String?> stepKey;
+  final Value<InspectionStage?> stage;
   final Value<int> rowid;
   const AttachmentsCompanion({
     this.id = const Value.absent(),
@@ -3279,6 +3705,8 @@ class AttachmentsCompanion extends UpdateCompanion<Attachment> {
     this.updatedAt = const Value.absent(),
     this.deletedAt = const Value.absent(),
     this.deviceId = const Value.absent(),
+    this.stepKey = const Value.absent(),
+    this.stage = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   AttachmentsCompanion.insert({
@@ -3295,6 +3723,8 @@ class AttachmentsCompanion extends UpdateCompanion<Attachment> {
     required DateTime updatedAt,
     this.deletedAt = const Value.absent(),
     required String deviceId,
+    this.stepKey = const Value.absent(),
+    this.stage = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        itemId = Value(itemId),
@@ -3317,6 +3747,8 @@ class AttachmentsCompanion extends UpdateCompanion<Attachment> {
     Expression<DateTime>? updatedAt,
     Expression<DateTime>? deletedAt,
     Expression<String>? deviceId,
+    Expression<String>? stepKey,
+    Expression<String>? stage,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -3333,6 +3765,8 @@ class AttachmentsCompanion extends UpdateCompanion<Attachment> {
       if (updatedAt != null) 'updated_at': updatedAt,
       if (deletedAt != null) 'deleted_at': deletedAt,
       if (deviceId != null) 'device_id': deviceId,
+      if (stepKey != null) 'step_key': stepKey,
+      if (stage != null) 'stage': stage,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -3351,6 +3785,8 @@ class AttachmentsCompanion extends UpdateCompanion<Attachment> {
     Value<DateTime>? updatedAt,
     Value<DateTime?>? deletedAt,
     Value<String>? deviceId,
+    Value<String?>? stepKey,
+    Value<InspectionStage?>? stage,
     Value<int>? rowid,
   }) {
     return AttachmentsCompanion(
@@ -3367,6 +3803,8 @@ class AttachmentsCompanion extends UpdateCompanion<Attachment> {
       updatedAt: updatedAt ?? this.updatedAt,
       deletedAt: deletedAt ?? this.deletedAt,
       deviceId: deviceId ?? this.deviceId,
+      stepKey: stepKey ?? this.stepKey,
+      stage: stage ?? this.stage,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -3415,6 +3853,14 @@ class AttachmentsCompanion extends UpdateCompanion<Attachment> {
     if (deviceId.present) {
       map['device_id'] = Variable<String>(deviceId.value);
     }
+    if (stepKey.present) {
+      map['step_key'] = Variable<String>(stepKey.value);
+    }
+    if (stage.present) {
+      map['stage'] = Variable<String>(
+        $AttachmentsTable.$converterstagen.toSql(stage.value),
+      );
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -3437,6 +3883,8 @@ class AttachmentsCompanion extends UpdateCompanion<Attachment> {
           ..write('updatedAt: $updatedAt, ')
           ..write('deletedAt: $deletedAt, ')
           ..write('deviceId: $deviceId, ')
+          ..write('stepKey: $stepKey, ')
+          ..write('stage: $stage, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -7047,6 +7495,1244 @@ class SaleCyclesCompanion extends UpdateCompanion<SaleCycle> {
   }
 }
 
+class $InspectionsTable extends Inspections
+    with TableInfo<$InspectionsTable, Inspection> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $InspectionsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _itemIdMeta = const VerificationMeta('itemId');
+  @override
+  late final GeneratedColumn<String> itemId = GeneratedColumn<String>(
+    'item_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _stepKeyMeta = const VerificationMeta(
+    'stepKey',
+  );
+  @override
+  late final GeneratedColumn<String> stepKey = GeneratedColumn<String>(
+    'step_key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  late final GeneratedColumnWithTypeConverter<InspectionStage, String> stage =
+      GeneratedColumn<String>(
+        'stage',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: true,
+      ).withConverter<InspectionStage>($InspectionsTable.$converterstage);
+  @override
+  late final GeneratedColumnWithTypeConverter<InspectionResult, String> result =
+      GeneratedColumn<String>(
+        'result',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: true,
+      ).withConverter<InspectionResult>($InspectionsTable.$converterresult);
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deletedAtMeta = const VerificationMeta(
+    'deletedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> deletedAt = GeneratedColumn<DateTime>(
+    'deleted_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _deviceIdMeta = const VerificationMeta(
+    'deviceId',
+  );
+  @override
+  late final GeneratedColumn<String> deviceId = GeneratedColumn<String>(
+    'device_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    itemId,
+    stepKey,
+    stage,
+    result,
+    createdAt,
+    updatedAt,
+    deletedAt,
+    deviceId,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'inspections';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<Inspection> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('item_id')) {
+      context.handle(
+        _itemIdMeta,
+        itemId.isAcceptableOrUnknown(data['item_id']!, _itemIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_itemIdMeta);
+    }
+    if (data.containsKey('step_key')) {
+      context.handle(
+        _stepKeyMeta,
+        stepKey.isAcceptableOrUnknown(data['step_key']!, _stepKeyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_stepKeyMeta);
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    if (data.containsKey('deleted_at')) {
+      context.handle(
+        _deletedAtMeta,
+        deletedAt.isAcceptableOrUnknown(data['deleted_at']!, _deletedAtMeta),
+      );
+    }
+    if (data.containsKey('device_id')) {
+      context.handle(
+        _deviceIdMeta,
+        deviceId.isAcceptableOrUnknown(data['device_id']!, _deviceIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_deviceIdMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  Inspection map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return Inspection(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      itemId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}item_id'],
+      )!,
+      stepKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}step_key'],
+      )!,
+      stage: $InspectionsTable.$converterstage.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}stage'],
+        )!,
+      ),
+      result: $InspectionsTable.$converterresult.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}result'],
+        )!,
+      ),
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      deletedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}deleted_at'],
+      ),
+      deviceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}device_id'],
+      )!,
+    );
+  }
+
+  @override
+  $InspectionsTable createAlias(String alias) {
+    return $InspectionsTable(attachedDatabase, alias);
+  }
+
+  static TypeConverter<InspectionStage, String> $converterstage =
+      const InspectionStageConverter();
+  static TypeConverter<InspectionResult, String> $converterresult =
+      const InspectionResultConverter();
+}
+
+class Inspection extends DataClass implements Insertable<Inspection> {
+  final String id;
+  final String itemId;
+
+  /// 步骤键，见 `domain/inspection_steps.dart`。
+  final String stepKey;
+
+  /// 一审 / 二审。
+  final InspectionStage stage;
+
+  /// 通过 / 未通过。
+  final InspectionResult result;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  final DateTime? deletedAt;
+  final String deviceId;
+  const Inspection({
+    required this.id,
+    required this.itemId,
+    required this.stepKey,
+    required this.stage,
+    required this.result,
+    required this.createdAt,
+    required this.updatedAt,
+    this.deletedAt,
+    required this.deviceId,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['item_id'] = Variable<String>(itemId);
+    map['step_key'] = Variable<String>(stepKey);
+    {
+      map['stage'] = Variable<String>(
+        $InspectionsTable.$converterstage.toSql(stage),
+      );
+    }
+    {
+      map['result'] = Variable<String>(
+        $InspectionsTable.$converterresult.toSql(result),
+      );
+    }
+    map['created_at'] = Variable<DateTime>(createdAt);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    if (!nullToAbsent || deletedAt != null) {
+      map['deleted_at'] = Variable<DateTime>(deletedAt);
+    }
+    map['device_id'] = Variable<String>(deviceId);
+    return map;
+  }
+
+  InspectionsCompanion toCompanion(bool nullToAbsent) {
+    return InspectionsCompanion(
+      id: Value(id),
+      itemId: Value(itemId),
+      stepKey: Value(stepKey),
+      stage: Value(stage),
+      result: Value(result),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+      deletedAt: deletedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(deletedAt),
+      deviceId: Value(deviceId),
+    );
+  }
+
+  factory Inspection.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return Inspection(
+      id: serializer.fromJson<String>(json['id']),
+      itemId: serializer.fromJson<String>(json['itemId']),
+      stepKey: serializer.fromJson<String>(json['stepKey']),
+      stage: serializer.fromJson<InspectionStage>(json['stage']),
+      result: serializer.fromJson<InspectionResult>(json['result']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+      deletedAt: serializer.fromJson<DateTime?>(json['deletedAt']),
+      deviceId: serializer.fromJson<String>(json['deviceId']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'itemId': serializer.toJson<String>(itemId),
+      'stepKey': serializer.toJson<String>(stepKey),
+      'stage': serializer.toJson<InspectionStage>(stage),
+      'result': serializer.toJson<InspectionResult>(result),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+      'deletedAt': serializer.toJson<DateTime?>(deletedAt),
+      'deviceId': serializer.toJson<String>(deviceId),
+    };
+  }
+
+  Inspection copyWith({
+    String? id,
+    String? itemId,
+    String? stepKey,
+    InspectionStage? stage,
+    InspectionResult? result,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+    Value<DateTime?> deletedAt = const Value.absent(),
+    String? deviceId,
+  }) => Inspection(
+    id: id ?? this.id,
+    itemId: itemId ?? this.itemId,
+    stepKey: stepKey ?? this.stepKey,
+    stage: stage ?? this.stage,
+    result: result ?? this.result,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
+    deviceId: deviceId ?? this.deviceId,
+  );
+  Inspection copyWithCompanion(InspectionsCompanion data) {
+    return Inspection(
+      id: data.id.present ? data.id.value : this.id,
+      itemId: data.itemId.present ? data.itemId.value : this.itemId,
+      stepKey: data.stepKey.present ? data.stepKey.value : this.stepKey,
+      stage: data.stage.present ? data.stage.value : this.stage,
+      result: data.result.present ? data.result.value : this.result,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
+      deviceId: data.deviceId.present ? data.deviceId.value : this.deviceId,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('Inspection(')
+          ..write('id: $id, ')
+          ..write('itemId: $itemId, ')
+          ..write('stepKey: $stepKey, ')
+          ..write('stage: $stage, ')
+          ..write('result: $result, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('deletedAt: $deletedAt, ')
+          ..write('deviceId: $deviceId')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    itemId,
+    stepKey,
+    stage,
+    result,
+    createdAt,
+    updatedAt,
+    deletedAt,
+    deviceId,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is Inspection &&
+          other.id == this.id &&
+          other.itemId == this.itemId &&
+          other.stepKey == this.stepKey &&
+          other.stage == this.stage &&
+          other.result == this.result &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt &&
+          other.deletedAt == this.deletedAt &&
+          other.deviceId == this.deviceId);
+}
+
+class InspectionsCompanion extends UpdateCompanion<Inspection> {
+  final Value<String> id;
+  final Value<String> itemId;
+  final Value<String> stepKey;
+  final Value<InspectionStage> stage;
+  final Value<InspectionResult> result;
+  final Value<DateTime> createdAt;
+  final Value<DateTime> updatedAt;
+  final Value<DateTime?> deletedAt;
+  final Value<String> deviceId;
+  final Value<int> rowid;
+  const InspectionsCompanion({
+    this.id = const Value.absent(),
+    this.itemId = const Value.absent(),
+    this.stepKey = const Value.absent(),
+    this.stage = const Value.absent(),
+    this.result = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.deletedAt = const Value.absent(),
+    this.deviceId = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  InspectionsCompanion.insert({
+    required String id,
+    required String itemId,
+    required String stepKey,
+    required InspectionStage stage,
+    required InspectionResult result,
+    required DateTime createdAt,
+    required DateTime updatedAt,
+    this.deletedAt = const Value.absent(),
+    required String deviceId,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       itemId = Value(itemId),
+       stepKey = Value(stepKey),
+       stage = Value(stage),
+       result = Value(result),
+       createdAt = Value(createdAt),
+       updatedAt = Value(updatedAt),
+       deviceId = Value(deviceId);
+  static Insertable<Inspection> custom({
+    Expression<String>? id,
+    Expression<String>? itemId,
+    Expression<String>? stepKey,
+    Expression<String>? stage,
+    Expression<String>? result,
+    Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
+    Expression<DateTime>? deletedAt,
+    Expression<String>? deviceId,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (itemId != null) 'item_id': itemId,
+      if (stepKey != null) 'step_key': stepKey,
+      if (stage != null) 'stage': stage,
+      if (result != null) 'result': result,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (deletedAt != null) 'deleted_at': deletedAt,
+      if (deviceId != null) 'device_id': deviceId,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  InspectionsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? itemId,
+    Value<String>? stepKey,
+    Value<InspectionStage>? stage,
+    Value<InspectionResult>? result,
+    Value<DateTime>? createdAt,
+    Value<DateTime>? updatedAt,
+    Value<DateTime?>? deletedAt,
+    Value<String>? deviceId,
+    Value<int>? rowid,
+  }) {
+    return InspectionsCompanion(
+      id: id ?? this.id,
+      itemId: itemId ?? this.itemId,
+      stepKey: stepKey ?? this.stepKey,
+      stage: stage ?? this.stage,
+      result: result ?? this.result,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      deletedAt: deletedAt ?? this.deletedAt,
+      deviceId: deviceId ?? this.deviceId,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (itemId.present) {
+      map['item_id'] = Variable<String>(itemId.value);
+    }
+    if (stepKey.present) {
+      map['step_key'] = Variable<String>(stepKey.value);
+    }
+    if (stage.present) {
+      map['stage'] = Variable<String>(
+        $InspectionsTable.$converterstage.toSql(stage.value),
+      );
+    }
+    if (result.present) {
+      map['result'] = Variable<String>(
+        $InspectionsTable.$converterresult.toSql(result.value),
+      );
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (deletedAt.present) {
+      map['deleted_at'] = Variable<DateTime>(deletedAt.value);
+    }
+    if (deviceId.present) {
+      map['device_id'] = Variable<String>(deviceId.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('InspectionsCompanion(')
+          ..write('id: $id, ')
+          ..write('itemId: $itemId, ')
+          ..write('stepKey: $stepKey, ')
+          ..write('stage: $stage, ')
+          ..write('result: $result, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('deletedAt: $deletedAt, ')
+          ..write('deviceId: $deviceId, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $StaffTable extends Staff with TableInfo<$StaffTable, StaffData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $StaffTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _pinSaltMeta = const VerificationMeta(
+    'pinSalt',
+  );
+  @override
+  late final GeneratedColumn<String> pinSalt = GeneratedColumn<String>(
+    'pin_salt',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _pinHashMeta = const VerificationMeta(
+    'pinHash',
+  );
+  @override
+  late final GeneratedColumn<String> pinHash = GeneratedColumn<String>(
+    'pin_hash',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _pinUpdatedAtMeta = const VerificationMeta(
+    'pinUpdatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> pinUpdatedAt = GeneratedColumn<DateTime>(
+    'pin_updated_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _pinResetByMeta = const VerificationMeta(
+    'pinResetBy',
+  );
+  @override
+  late final GeneratedColumn<String> pinResetBy = GeneratedColumn<String>(
+    'pin_reset_by',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _builtInMeta = const VerificationMeta(
+    'builtIn',
+  );
+  @override
+  late final GeneratedColumn<int> builtIn = GeneratedColumn<int>(
+    'built_in',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _deletedAtMeta = const VerificationMeta(
+    'deletedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> deletedAt = GeneratedColumn<DateTime>(
+    'deleted_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _deviceIdMeta = const VerificationMeta(
+    'deviceId',
+  );
+  @override
+  late final GeneratedColumn<String> deviceId = GeneratedColumn<String>(
+    'device_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    name,
+    pinSalt,
+    pinHash,
+    pinUpdatedAt,
+    pinResetBy,
+    builtIn,
+    createdAt,
+    updatedAt,
+    deletedAt,
+    deviceId,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'staff';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<StaffData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('pin_salt')) {
+      context.handle(
+        _pinSaltMeta,
+        pinSalt.isAcceptableOrUnknown(data['pin_salt']!, _pinSaltMeta),
+      );
+    }
+    if (data.containsKey('pin_hash')) {
+      context.handle(
+        _pinHashMeta,
+        pinHash.isAcceptableOrUnknown(data['pin_hash']!, _pinHashMeta),
+      );
+    }
+    if (data.containsKey('pin_updated_at')) {
+      context.handle(
+        _pinUpdatedAtMeta,
+        pinUpdatedAt.isAcceptableOrUnknown(
+          data['pin_updated_at']!,
+          _pinUpdatedAtMeta,
+        ),
+      );
+    }
+    if (data.containsKey('pin_reset_by')) {
+      context.handle(
+        _pinResetByMeta,
+        pinResetBy.isAcceptableOrUnknown(
+          data['pin_reset_by']!,
+          _pinResetByMeta,
+        ),
+      );
+    }
+    if (data.containsKey('built_in')) {
+      context.handle(
+        _builtInMeta,
+        builtIn.isAcceptableOrUnknown(data['built_in']!, _builtInMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    if (data.containsKey('deleted_at')) {
+      context.handle(
+        _deletedAtMeta,
+        deletedAt.isAcceptableOrUnknown(data['deleted_at']!, _deletedAtMeta),
+      );
+    }
+    if (data.containsKey('device_id')) {
+      context.handle(
+        _deviceIdMeta,
+        deviceId.isAcceptableOrUnknown(data['device_id']!, _deviceIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_deviceIdMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  StaffData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return StaffData(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      pinSalt: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}pin_salt'],
+      ),
+      pinHash: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}pin_hash'],
+      ),
+      pinUpdatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}pin_updated_at'],
+      ),
+      pinResetBy: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}pin_reset_by'],
+      ),
+      builtIn: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}built_in'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      deletedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}deleted_at'],
+      ),
+      deviceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}device_id'],
+      )!,
+    );
+  }
+
+  @override
+  $StaffTable createAlias(String alias) {
+    return $StaffTable(attachedDatabase, alias);
+  }
+}
+
+class StaffData extends DataClass implements Insertable<StaffData> {
+  final String id;
+  final String name;
+
+  /// 盐与散列；都为 null = 还没设密码（不能签名）。
+  final String? pinSalt;
+  final String? pinHash;
+
+  /// 最近一次设置 / 重置密码的时间。
+  final DateTime? pinUpdatedAt;
+
+  /// 最近一次重置是谁做的（忘记密码时由另一名已设密码的人重置）。
+  final String? pinResetBy;
+  final int builtIn;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  final DateTime? deletedAt;
+  final String deviceId;
+  const StaffData({
+    required this.id,
+    required this.name,
+    this.pinSalt,
+    this.pinHash,
+    this.pinUpdatedAt,
+    this.pinResetBy,
+    required this.builtIn,
+    required this.createdAt,
+    required this.updatedAt,
+    this.deletedAt,
+    required this.deviceId,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['name'] = Variable<String>(name);
+    if (!nullToAbsent || pinSalt != null) {
+      map['pin_salt'] = Variable<String>(pinSalt);
+    }
+    if (!nullToAbsent || pinHash != null) {
+      map['pin_hash'] = Variable<String>(pinHash);
+    }
+    if (!nullToAbsent || pinUpdatedAt != null) {
+      map['pin_updated_at'] = Variable<DateTime>(pinUpdatedAt);
+    }
+    if (!nullToAbsent || pinResetBy != null) {
+      map['pin_reset_by'] = Variable<String>(pinResetBy);
+    }
+    map['built_in'] = Variable<int>(builtIn);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    if (!nullToAbsent || deletedAt != null) {
+      map['deleted_at'] = Variable<DateTime>(deletedAt);
+    }
+    map['device_id'] = Variable<String>(deviceId);
+    return map;
+  }
+
+  StaffCompanion toCompanion(bool nullToAbsent) {
+    return StaffCompanion(
+      id: Value(id),
+      name: Value(name),
+      pinSalt: pinSalt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(pinSalt),
+      pinHash: pinHash == null && nullToAbsent
+          ? const Value.absent()
+          : Value(pinHash),
+      pinUpdatedAt: pinUpdatedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(pinUpdatedAt),
+      pinResetBy: pinResetBy == null && nullToAbsent
+          ? const Value.absent()
+          : Value(pinResetBy),
+      builtIn: Value(builtIn),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+      deletedAt: deletedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(deletedAt),
+      deviceId: Value(deviceId),
+    );
+  }
+
+  factory StaffData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return StaffData(
+      id: serializer.fromJson<String>(json['id']),
+      name: serializer.fromJson<String>(json['name']),
+      pinSalt: serializer.fromJson<String?>(json['pinSalt']),
+      pinHash: serializer.fromJson<String?>(json['pinHash']),
+      pinUpdatedAt: serializer.fromJson<DateTime?>(json['pinUpdatedAt']),
+      pinResetBy: serializer.fromJson<String?>(json['pinResetBy']),
+      builtIn: serializer.fromJson<int>(json['builtIn']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+      deletedAt: serializer.fromJson<DateTime?>(json['deletedAt']),
+      deviceId: serializer.fromJson<String>(json['deviceId']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'name': serializer.toJson<String>(name),
+      'pinSalt': serializer.toJson<String?>(pinSalt),
+      'pinHash': serializer.toJson<String?>(pinHash),
+      'pinUpdatedAt': serializer.toJson<DateTime?>(pinUpdatedAt),
+      'pinResetBy': serializer.toJson<String?>(pinResetBy),
+      'builtIn': serializer.toJson<int>(builtIn),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+      'deletedAt': serializer.toJson<DateTime?>(deletedAt),
+      'deviceId': serializer.toJson<String>(deviceId),
+    };
+  }
+
+  StaffData copyWith({
+    String? id,
+    String? name,
+    Value<String?> pinSalt = const Value.absent(),
+    Value<String?> pinHash = const Value.absent(),
+    Value<DateTime?> pinUpdatedAt = const Value.absent(),
+    Value<String?> pinResetBy = const Value.absent(),
+    int? builtIn,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+    Value<DateTime?> deletedAt = const Value.absent(),
+    String? deviceId,
+  }) => StaffData(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    pinSalt: pinSalt.present ? pinSalt.value : this.pinSalt,
+    pinHash: pinHash.present ? pinHash.value : this.pinHash,
+    pinUpdatedAt: pinUpdatedAt.present ? pinUpdatedAt.value : this.pinUpdatedAt,
+    pinResetBy: pinResetBy.present ? pinResetBy.value : this.pinResetBy,
+    builtIn: builtIn ?? this.builtIn,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
+    deviceId: deviceId ?? this.deviceId,
+  );
+  StaffData copyWithCompanion(StaffCompanion data) {
+    return StaffData(
+      id: data.id.present ? data.id.value : this.id,
+      name: data.name.present ? data.name.value : this.name,
+      pinSalt: data.pinSalt.present ? data.pinSalt.value : this.pinSalt,
+      pinHash: data.pinHash.present ? data.pinHash.value : this.pinHash,
+      pinUpdatedAt: data.pinUpdatedAt.present
+          ? data.pinUpdatedAt.value
+          : this.pinUpdatedAt,
+      pinResetBy: data.pinResetBy.present
+          ? data.pinResetBy.value
+          : this.pinResetBy,
+      builtIn: data.builtIn.present ? data.builtIn.value : this.builtIn,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
+      deviceId: data.deviceId.present ? data.deviceId.value : this.deviceId,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('StaffData(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('pinSalt: $pinSalt, ')
+          ..write('pinHash: $pinHash, ')
+          ..write('pinUpdatedAt: $pinUpdatedAt, ')
+          ..write('pinResetBy: $pinResetBy, ')
+          ..write('builtIn: $builtIn, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('deletedAt: $deletedAt, ')
+          ..write('deviceId: $deviceId')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    name,
+    pinSalt,
+    pinHash,
+    pinUpdatedAt,
+    pinResetBy,
+    builtIn,
+    createdAt,
+    updatedAt,
+    deletedAt,
+    deviceId,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is StaffData &&
+          other.id == this.id &&
+          other.name == this.name &&
+          other.pinSalt == this.pinSalt &&
+          other.pinHash == this.pinHash &&
+          other.pinUpdatedAt == this.pinUpdatedAt &&
+          other.pinResetBy == this.pinResetBy &&
+          other.builtIn == this.builtIn &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt &&
+          other.deletedAt == this.deletedAt &&
+          other.deviceId == this.deviceId);
+}
+
+class StaffCompanion extends UpdateCompanion<StaffData> {
+  final Value<String> id;
+  final Value<String> name;
+  final Value<String?> pinSalt;
+  final Value<String?> pinHash;
+  final Value<DateTime?> pinUpdatedAt;
+  final Value<String?> pinResetBy;
+  final Value<int> builtIn;
+  final Value<DateTime> createdAt;
+  final Value<DateTime> updatedAt;
+  final Value<DateTime?> deletedAt;
+  final Value<String> deviceId;
+  final Value<int> rowid;
+  const StaffCompanion({
+    this.id = const Value.absent(),
+    this.name = const Value.absent(),
+    this.pinSalt = const Value.absent(),
+    this.pinHash = const Value.absent(),
+    this.pinUpdatedAt = const Value.absent(),
+    this.pinResetBy = const Value.absent(),
+    this.builtIn = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.deletedAt = const Value.absent(),
+    this.deviceId = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  StaffCompanion.insert({
+    required String id,
+    required String name,
+    this.pinSalt = const Value.absent(),
+    this.pinHash = const Value.absent(),
+    this.pinUpdatedAt = const Value.absent(),
+    this.pinResetBy = const Value.absent(),
+    this.builtIn = const Value.absent(),
+    required DateTime createdAt,
+    required DateTime updatedAt,
+    this.deletedAt = const Value.absent(),
+    required String deviceId,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       name = Value(name),
+       createdAt = Value(createdAt),
+       updatedAt = Value(updatedAt),
+       deviceId = Value(deviceId);
+  static Insertable<StaffData> custom({
+    Expression<String>? id,
+    Expression<String>? name,
+    Expression<String>? pinSalt,
+    Expression<String>? pinHash,
+    Expression<DateTime>? pinUpdatedAt,
+    Expression<String>? pinResetBy,
+    Expression<int>? builtIn,
+    Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
+    Expression<DateTime>? deletedAt,
+    Expression<String>? deviceId,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (name != null) 'name': name,
+      if (pinSalt != null) 'pin_salt': pinSalt,
+      if (pinHash != null) 'pin_hash': pinHash,
+      if (pinUpdatedAt != null) 'pin_updated_at': pinUpdatedAt,
+      if (pinResetBy != null) 'pin_reset_by': pinResetBy,
+      if (builtIn != null) 'built_in': builtIn,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (deletedAt != null) 'deleted_at': deletedAt,
+      if (deviceId != null) 'device_id': deviceId,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  StaffCompanion copyWith({
+    Value<String>? id,
+    Value<String>? name,
+    Value<String?>? pinSalt,
+    Value<String?>? pinHash,
+    Value<DateTime?>? pinUpdatedAt,
+    Value<String?>? pinResetBy,
+    Value<int>? builtIn,
+    Value<DateTime>? createdAt,
+    Value<DateTime>? updatedAt,
+    Value<DateTime?>? deletedAt,
+    Value<String>? deviceId,
+    Value<int>? rowid,
+  }) {
+    return StaffCompanion(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      pinSalt: pinSalt ?? this.pinSalt,
+      pinHash: pinHash ?? this.pinHash,
+      pinUpdatedAt: pinUpdatedAt ?? this.pinUpdatedAt,
+      pinResetBy: pinResetBy ?? this.pinResetBy,
+      builtIn: builtIn ?? this.builtIn,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      deletedAt: deletedAt ?? this.deletedAt,
+      deviceId: deviceId ?? this.deviceId,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (pinSalt.present) {
+      map['pin_salt'] = Variable<String>(pinSalt.value);
+    }
+    if (pinHash.present) {
+      map['pin_hash'] = Variable<String>(pinHash.value);
+    }
+    if (pinUpdatedAt.present) {
+      map['pin_updated_at'] = Variable<DateTime>(pinUpdatedAt.value);
+    }
+    if (pinResetBy.present) {
+      map['pin_reset_by'] = Variable<String>(pinResetBy.value);
+    }
+    if (builtIn.present) {
+      map['built_in'] = Variable<int>(builtIn.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (deletedAt.present) {
+      map['deleted_at'] = Variable<DateTime>(deletedAt.value);
+    }
+    if (deviceId.present) {
+      map['device_id'] = Variable<String>(deviceId.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('StaffCompanion(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('pinSalt: $pinSalt, ')
+          ..write('pinHash: $pinHash, ')
+          ..write('pinUpdatedAt: $pinUpdatedAt, ')
+          ..write('pinResetBy: $pinResetBy, ')
+          ..write('builtIn: $builtIn, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('deletedAt: $deletedAt, ')
+          ..write('deviceId: $deviceId, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -7059,6 +8745,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $OperatingCostsTable operatingCosts = $OperatingCostsTable(this);
   late final $AfterSalesTable afterSales = $AfterSalesTable(this);
   late final $SaleCyclesTable saleCycles = $SaleCyclesTable(this);
+  late final $InspectionsTable inspections = $InspectionsTable(this);
+  late final $StaffTable staff = $StaffTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -7073,6 +8761,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     operatingCosts,
     afterSales,
     saleCycles,
+    inspections,
+    staff,
   ];
 }
 
@@ -7113,6 +8803,12 @@ typedef $$ItemsTableCreateCompanionBuilder =
       Value<bool> refundReceived,
       Value<DateTime?> returnedAt,
       Value<String?> returnNote,
+      Value<StockBucket> stockBucket,
+      Value<IntakeStage> intakeStage,
+      Value<String?> firstReviewer,
+      Value<DateTime?> firstReviewedAt,
+      Value<String?> secondReviewer,
+      Value<DateTime?> secondReviewedAt,
       Value<int> rowid,
     });
 typedef $$ItemsTableUpdateCompanionBuilder =
@@ -7152,6 +8848,12 @@ typedef $$ItemsTableUpdateCompanionBuilder =
       Value<bool> refundReceived,
       Value<DateTime?> returnedAt,
       Value<String?> returnNote,
+      Value<StockBucket> stockBucket,
+      Value<IntakeStage> intakeStage,
+      Value<String?> firstReviewer,
+      Value<DateTime?> firstReviewedAt,
+      Value<String?> secondReviewer,
+      Value<DateTime?> secondReviewedAt,
       Value<int> rowid,
     });
 
@@ -7339,6 +9041,38 @@ class $$ItemsTableFilterComposer extends Composer<_$AppDatabase, $ItemsTable> {
     column: $table.returnNote,
     builder: (column) => ColumnFilters(column),
   );
+
+  ColumnWithTypeConverterFilters<StockBucket, StockBucket, String>
+  get stockBucket => $composableBuilder(
+    column: $table.stockBucket,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<IntakeStage, IntakeStage, String>
+  get intakeStage => $composableBuilder(
+    column: $table.intakeStage,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
+
+  ColumnFilters<String> get firstReviewer => $composableBuilder(
+    column: $table.firstReviewer,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get firstReviewedAt => $composableBuilder(
+    column: $table.firstReviewedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get secondReviewer => $composableBuilder(
+    column: $table.secondReviewer,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get secondReviewedAt => $composableBuilder(
+    column: $table.secondReviewedAt,
+    builder: (column) => ColumnFilters(column),
+  );
 }
 
 class $$ItemsTableOrderingComposer
@@ -7524,6 +9258,36 @@ class $$ItemsTableOrderingComposer
     column: $table.returnNote,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get stockBucket => $composableBuilder(
+    column: $table.stockBucket,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get intakeStage => $composableBuilder(
+    column: $table.intakeStage,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get firstReviewer => $composableBuilder(
+    column: $table.firstReviewer,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get firstReviewedAt => $composableBuilder(
+    column: $table.firstReviewedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get secondReviewer => $composableBuilder(
+    column: $table.secondReviewer,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get secondReviewedAt => $composableBuilder(
+    column: $table.secondReviewedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$ItemsTableAnnotationComposer
@@ -7676,6 +9440,38 @@ class $$ItemsTableAnnotationComposer
     column: $table.returnNote,
     builder: (column) => column,
   );
+
+  GeneratedColumnWithTypeConverter<StockBucket, String> get stockBucket =>
+      $composableBuilder(
+        column: $table.stockBucket,
+        builder: (column) => column,
+      );
+
+  GeneratedColumnWithTypeConverter<IntakeStage, String> get intakeStage =>
+      $composableBuilder(
+        column: $table.intakeStage,
+        builder: (column) => column,
+      );
+
+  GeneratedColumn<String> get firstReviewer => $composableBuilder(
+    column: $table.firstReviewer,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get firstReviewedAt => $composableBuilder(
+    column: $table.firstReviewedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get secondReviewer => $composableBuilder(
+    column: $table.secondReviewer,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get secondReviewedAt => $composableBuilder(
+    column: $table.secondReviewedAt,
+    builder: (column) => column,
+  );
 }
 
 class $$ItemsTableTableManager
@@ -7741,6 +9537,12 @@ class $$ItemsTableTableManager
                 Value<bool> refundReceived = const Value.absent(),
                 Value<DateTime?> returnedAt = const Value.absent(),
                 Value<String?> returnNote = const Value.absent(),
+                Value<StockBucket> stockBucket = const Value.absent(),
+                Value<IntakeStage> intakeStage = const Value.absent(),
+                Value<String?> firstReviewer = const Value.absent(),
+                Value<DateTime?> firstReviewedAt = const Value.absent(),
+                Value<String?> secondReviewer = const Value.absent(),
+                Value<DateTime?> secondReviewedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ItemsCompanion(
                 id: id,
@@ -7778,6 +9580,12 @@ class $$ItemsTableTableManager
                 refundReceived: refundReceived,
                 returnedAt: returnedAt,
                 returnNote: returnNote,
+                stockBucket: stockBucket,
+                intakeStage: intakeStage,
+                firstReviewer: firstReviewer,
+                firstReviewedAt: firstReviewedAt,
+                secondReviewer: secondReviewer,
+                secondReviewedAt: secondReviewedAt,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -7817,6 +9625,12 @@ class $$ItemsTableTableManager
                 Value<bool> refundReceived = const Value.absent(),
                 Value<DateTime?> returnedAt = const Value.absent(),
                 Value<String?> returnNote = const Value.absent(),
+                Value<StockBucket> stockBucket = const Value.absent(),
+                Value<IntakeStage> intakeStage = const Value.absent(),
+                Value<String?> firstReviewer = const Value.absent(),
+                Value<DateTime?> firstReviewedAt = const Value.absent(),
+                Value<String?> secondReviewer = const Value.absent(),
+                Value<DateTime?> secondReviewedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ItemsCompanion.insert(
                 id: id,
@@ -7854,6 +9668,12 @@ class $$ItemsTableTableManager
                 refundReceived: refundReceived,
                 returnedAt: returnedAt,
                 returnNote: returnNote,
+                stockBucket: stockBucket,
+                intakeStage: intakeStage,
+                firstReviewer: firstReviewer,
+                firstReviewedAt: firstReviewedAt,
+                secondReviewer: secondReviewer,
+                secondReviewedAt: secondReviewedAt,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -8226,6 +10046,8 @@ typedef $$AttachmentsTableCreateCompanionBuilder =
       required DateTime updatedAt,
       Value<DateTime?> deletedAt,
       required String deviceId,
+      Value<String?> stepKey,
+      Value<InspectionStage?> stage,
       Value<int> rowid,
     });
 typedef $$AttachmentsTableUpdateCompanionBuilder =
@@ -8243,6 +10065,8 @@ typedef $$AttachmentsTableUpdateCompanionBuilder =
       Value<DateTime> updatedAt,
       Value<DateTime?> deletedAt,
       Value<String> deviceId,
+      Value<String?> stepKey,
+      Value<InspectionStage?> stage,
       Value<int> rowid,
     });
 
@@ -8320,6 +10144,17 @@ class $$AttachmentsTableFilterComposer
     column: $table.deviceId,
     builder: (column) => ColumnFilters(column),
   );
+
+  ColumnFilters<String> get stepKey => $composableBuilder(
+    column: $table.stepKey,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<InspectionStage?, InspectionStage, String>
+  get stage => $composableBuilder(
+    column: $table.stage,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
 }
 
 class $$AttachmentsTableOrderingComposer
@@ -8395,6 +10230,16 @@ class $$AttachmentsTableOrderingComposer
     column: $table.deviceId,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get stepKey => $composableBuilder(
+    column: $table.stepKey,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get stage => $composableBuilder(
+    column: $table.stage,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$AttachmentsTableAnnotationComposer
@@ -8444,6 +10289,12 @@ class $$AttachmentsTableAnnotationComposer
 
   GeneratedColumn<String> get deviceId =>
       $composableBuilder(column: $table.deviceId, builder: (column) => column);
+
+  GeneratedColumn<String> get stepKey =>
+      $composableBuilder(column: $table.stepKey, builder: (column) => column);
+
+  GeneratedColumnWithTypeConverter<InspectionStage?, String> get stage =>
+      $composableBuilder(column: $table.stage, builder: (column) => column);
 }
 
 class $$AttachmentsTableTableManager
@@ -8490,6 +10341,8 @@ class $$AttachmentsTableTableManager
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<DateTime?> deletedAt = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
+                Value<String?> stepKey = const Value.absent(),
+                Value<InspectionStage?> stage = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => AttachmentsCompanion(
                 id: id,
@@ -8505,6 +10358,8 @@ class $$AttachmentsTableTableManager
                 updatedAt: updatedAt,
                 deletedAt: deletedAt,
                 deviceId: deviceId,
+                stepKey: stepKey,
+                stage: stage,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -8522,6 +10377,8 @@ class $$AttachmentsTableTableManager
                 required DateTime updatedAt,
                 Value<DateTime?> deletedAt = const Value.absent(),
                 required String deviceId,
+                Value<String?> stepKey = const Value.absent(),
+                Value<InspectionStage?> stage = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => AttachmentsCompanion.insert(
                 id: id,
@@ -8537,6 +10394,8 @@ class $$AttachmentsTableTableManager
                 updatedAt: updatedAt,
                 deletedAt: deletedAt,
                 deviceId: deviceId,
+                stepKey: stepKey,
+                stage: stage,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -10305,6 +12164,595 @@ typedef $$SaleCyclesTableProcessedTableManager =
       SaleCycle,
       PrefetchHooks Function()
     >;
+typedef $$InspectionsTableCreateCompanionBuilder =
+    InspectionsCompanion Function({
+      required String id,
+      required String itemId,
+      required String stepKey,
+      required InspectionStage stage,
+      required InspectionResult result,
+      required DateTime createdAt,
+      required DateTime updatedAt,
+      Value<DateTime?> deletedAt,
+      required String deviceId,
+      Value<int> rowid,
+    });
+typedef $$InspectionsTableUpdateCompanionBuilder =
+    InspectionsCompanion Function({
+      Value<String> id,
+      Value<String> itemId,
+      Value<String> stepKey,
+      Value<InspectionStage> stage,
+      Value<InspectionResult> result,
+      Value<DateTime> createdAt,
+      Value<DateTime> updatedAt,
+      Value<DateTime?> deletedAt,
+      Value<String> deviceId,
+      Value<int> rowid,
+    });
+
+class $$InspectionsTableFilterComposer
+    extends Composer<_$AppDatabase, $InspectionsTable> {
+  $$InspectionsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get itemId => $composableBuilder(
+    column: $table.itemId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get stepKey => $composableBuilder(
+    column: $table.stepKey,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<InspectionStage, InspectionStage, String>
+  get stage => $composableBuilder(
+    column: $table.stage,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<InspectionResult, InspectionResult, String>
+  get result => $composableBuilder(
+    column: $table.result,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get deviceId => $composableBuilder(
+    column: $table.deviceId,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$InspectionsTableOrderingComposer
+    extends Composer<_$AppDatabase, $InspectionsTable> {
+  $$InspectionsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get itemId => $composableBuilder(
+    column: $table.itemId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get stepKey => $composableBuilder(
+    column: $table.stepKey,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get stage => $composableBuilder(
+    column: $table.stage,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get result => $composableBuilder(
+    column: $table.result,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get deviceId => $composableBuilder(
+    column: $table.deviceId,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$InspectionsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $InspectionsTable> {
+  $$InspectionsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get itemId =>
+      $composableBuilder(column: $table.itemId, builder: (column) => column);
+
+  GeneratedColumn<String> get stepKey =>
+      $composableBuilder(column: $table.stepKey, builder: (column) => column);
+
+  GeneratedColumnWithTypeConverter<InspectionStage, String> get stage =>
+      $composableBuilder(column: $table.stage, builder: (column) => column);
+
+  GeneratedColumnWithTypeConverter<InspectionResult, String> get result =>
+      $composableBuilder(column: $table.result, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get deletedAt =>
+      $composableBuilder(column: $table.deletedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get deviceId =>
+      $composableBuilder(column: $table.deviceId, builder: (column) => column);
+}
+
+class $$InspectionsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $InspectionsTable,
+          Inspection,
+          $$InspectionsTableFilterComposer,
+          $$InspectionsTableOrderingComposer,
+          $$InspectionsTableAnnotationComposer,
+          $$InspectionsTableCreateCompanionBuilder,
+          $$InspectionsTableUpdateCompanionBuilder,
+          (
+            Inspection,
+            BaseReferences<_$AppDatabase, $InspectionsTable, Inspection>,
+          ),
+          Inspection,
+          PrefetchHooks Function()
+        > {
+  $$InspectionsTableTableManager(_$AppDatabase db, $InspectionsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$InspectionsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$InspectionsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$InspectionsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> itemId = const Value.absent(),
+                Value<String> stepKey = const Value.absent(),
+                Value<InspectionStage> stage = const Value.absent(),
+                Value<InspectionResult> result = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<DateTime?> deletedAt = const Value.absent(),
+                Value<String> deviceId = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => InspectionsCompanion(
+                id: id,
+                itemId: itemId,
+                stepKey: stepKey,
+                stage: stage,
+                result: result,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                deletedAt: deletedAt,
+                deviceId: deviceId,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String itemId,
+                required String stepKey,
+                required InspectionStage stage,
+                required InspectionResult result,
+                required DateTime createdAt,
+                required DateTime updatedAt,
+                Value<DateTime?> deletedAt = const Value.absent(),
+                required String deviceId,
+                Value<int> rowid = const Value.absent(),
+              }) => InspectionsCompanion.insert(
+                id: id,
+                itemId: itemId,
+                stepKey: stepKey,
+                stage: stage,
+                result: result,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                deletedAt: deletedAt,
+                deviceId: deviceId,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$InspectionsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $InspectionsTable,
+      Inspection,
+      $$InspectionsTableFilterComposer,
+      $$InspectionsTableOrderingComposer,
+      $$InspectionsTableAnnotationComposer,
+      $$InspectionsTableCreateCompanionBuilder,
+      $$InspectionsTableUpdateCompanionBuilder,
+      (
+        Inspection,
+        BaseReferences<_$AppDatabase, $InspectionsTable, Inspection>,
+      ),
+      Inspection,
+      PrefetchHooks Function()
+    >;
+typedef $$StaffTableCreateCompanionBuilder =
+    StaffCompanion Function({
+      required String id,
+      required String name,
+      Value<String?> pinSalt,
+      Value<String?> pinHash,
+      Value<DateTime?> pinUpdatedAt,
+      Value<String?> pinResetBy,
+      Value<int> builtIn,
+      required DateTime createdAt,
+      required DateTime updatedAt,
+      Value<DateTime?> deletedAt,
+      required String deviceId,
+      Value<int> rowid,
+    });
+typedef $$StaffTableUpdateCompanionBuilder =
+    StaffCompanion Function({
+      Value<String> id,
+      Value<String> name,
+      Value<String?> pinSalt,
+      Value<String?> pinHash,
+      Value<DateTime?> pinUpdatedAt,
+      Value<String?> pinResetBy,
+      Value<int> builtIn,
+      Value<DateTime> createdAt,
+      Value<DateTime> updatedAt,
+      Value<DateTime?> deletedAt,
+      Value<String> deviceId,
+      Value<int> rowid,
+    });
+
+class $$StaffTableFilterComposer extends Composer<_$AppDatabase, $StaffTable> {
+  $$StaffTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get pinSalt => $composableBuilder(
+    column: $table.pinSalt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get pinHash => $composableBuilder(
+    column: $table.pinHash,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get pinUpdatedAt => $composableBuilder(
+    column: $table.pinUpdatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get pinResetBy => $composableBuilder(
+    column: $table.pinResetBy,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get builtIn => $composableBuilder(
+    column: $table.builtIn,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get deviceId => $composableBuilder(
+    column: $table.deviceId,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$StaffTableOrderingComposer
+    extends Composer<_$AppDatabase, $StaffTable> {
+  $$StaffTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get pinSalt => $composableBuilder(
+    column: $table.pinSalt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get pinHash => $composableBuilder(
+    column: $table.pinHash,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get pinUpdatedAt => $composableBuilder(
+    column: $table.pinUpdatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get pinResetBy => $composableBuilder(
+    column: $table.pinResetBy,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get builtIn => $composableBuilder(
+    column: $table.builtIn,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get deviceId => $composableBuilder(
+    column: $table.deviceId,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$StaffTableAnnotationComposer
+    extends Composer<_$AppDatabase, $StaffTable> {
+  $$StaffTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get pinSalt =>
+      $composableBuilder(column: $table.pinSalt, builder: (column) => column);
+
+  GeneratedColumn<String> get pinHash =>
+      $composableBuilder(column: $table.pinHash, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get pinUpdatedAt => $composableBuilder(
+    column: $table.pinUpdatedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get pinResetBy => $composableBuilder(
+    column: $table.pinResetBy,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get builtIn =>
+      $composableBuilder(column: $table.builtIn, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get deletedAt =>
+      $composableBuilder(column: $table.deletedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get deviceId =>
+      $composableBuilder(column: $table.deviceId, builder: (column) => column);
+}
+
+class $$StaffTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $StaffTable,
+          StaffData,
+          $$StaffTableFilterComposer,
+          $$StaffTableOrderingComposer,
+          $$StaffTableAnnotationComposer,
+          $$StaffTableCreateCompanionBuilder,
+          $$StaffTableUpdateCompanionBuilder,
+          (StaffData, BaseReferences<_$AppDatabase, $StaffTable, StaffData>),
+          StaffData,
+          PrefetchHooks Function()
+        > {
+  $$StaffTableTableManager(_$AppDatabase db, $StaffTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$StaffTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$StaffTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$StaffTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<String?> pinSalt = const Value.absent(),
+                Value<String?> pinHash = const Value.absent(),
+                Value<DateTime?> pinUpdatedAt = const Value.absent(),
+                Value<String?> pinResetBy = const Value.absent(),
+                Value<int> builtIn = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<DateTime?> deletedAt = const Value.absent(),
+                Value<String> deviceId = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => StaffCompanion(
+                id: id,
+                name: name,
+                pinSalt: pinSalt,
+                pinHash: pinHash,
+                pinUpdatedAt: pinUpdatedAt,
+                pinResetBy: pinResetBy,
+                builtIn: builtIn,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                deletedAt: deletedAt,
+                deviceId: deviceId,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String name,
+                Value<String?> pinSalt = const Value.absent(),
+                Value<String?> pinHash = const Value.absent(),
+                Value<DateTime?> pinUpdatedAt = const Value.absent(),
+                Value<String?> pinResetBy = const Value.absent(),
+                Value<int> builtIn = const Value.absent(),
+                required DateTime createdAt,
+                required DateTime updatedAt,
+                Value<DateTime?> deletedAt = const Value.absent(),
+                required String deviceId,
+                Value<int> rowid = const Value.absent(),
+              }) => StaffCompanion.insert(
+                id: id,
+                name: name,
+                pinSalt: pinSalt,
+                pinHash: pinHash,
+                pinUpdatedAt: pinUpdatedAt,
+                pinResetBy: pinResetBy,
+                builtIn: builtIn,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                deletedAt: deletedAt,
+                deviceId: deviceId,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$StaffTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $StaffTable,
+      StaffData,
+      $$StaffTableFilterComposer,
+      $$StaffTableOrderingComposer,
+      $$StaffTableAnnotationComposer,
+      $$StaffTableCreateCompanionBuilder,
+      $$StaffTableUpdateCompanionBuilder,
+      (StaffData, BaseReferences<_$AppDatabase, $StaffTable, StaffData>),
+      StaffData,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -10327,4 +12775,8 @@ class $AppDatabaseManager {
       $$AfterSalesTableTableManager(_db, _db.afterSales);
   $$SaleCyclesTableTableManager get saleCycles =>
       $$SaleCyclesTableTableManager(_db, _db.saleCycles);
+  $$InspectionsTableTableManager get inspections =>
+      $$InspectionsTableTableManager(_db, _db.inspections);
+  $$StaffTableTableManager get staff =>
+      $$StaffTableTableManager(_db, _db.staff);
 }

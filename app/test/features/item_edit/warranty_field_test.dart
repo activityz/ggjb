@@ -63,9 +63,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1));
   }
 
-  Finder fieldOf(String label) => find
-      .ancestor(of: find.text(label), matching: find.byType(TextField))
-      .first;
+
 
   Finder warrantyDropdown() =>
       find.byType(DropdownButtonFormField<WarrantyStatus>);
@@ -91,17 +89,7 @@ void main() {
     await settle(tester);
   }
 
-  Future<void> type(WidgetTester tester, String label, String text) async {
-    final field = fieldOf(label);
-    await tester.scrollUntilVisible(
-      field,
-      120,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.pump();
-    await tester.enterText(field, text);
-    await tester.pump();
-  }
+
 
   Future<void> scrollTo(WidgetTester tester, Finder target) async {
     await tester.scrollUntilVisible(
@@ -170,13 +158,26 @@ void main() {
   });
 
   testWidgets('在保保存后三个字段都落库', (tester) async {
-    await open(tester);
-    await type(tester, '名称 *', '保修机');
-    await type(tester, '买入价（元）*', '3000');
+    // 新建手机现在必须验机，这里测的是保修字段落库，走历史非手机记录。
+    final at = DateTime(2026, 1, 1, 12);
+    await db.into(db.items).insert(
+      ItemsCompanion.insert(
+        id: 'w2',
+        title: '保修机',
+        category: const Value('耳机'),
+        buyPriceCents: 300000,
+        createdAt: at,
+        updatedAt: at,
+        deviceId: 'dev-test',
+      ),
+    );
+    await open(tester, itemId: 'w2');
     await pickWarranty(tester, '在保');
     await tapSave(tester);
 
-    final row = (await db.select(db.items).get()).single;
+    final row = await (db.select(
+      db.items,
+    )..where((t) => t.id.equals('w2'))).getSingle();
     expect(row.warrantyStatus, WarrantyStatus.active);
     expect(row.warrantyStart, isNotNull);
     expect(row.warrantyEnd, isNull);

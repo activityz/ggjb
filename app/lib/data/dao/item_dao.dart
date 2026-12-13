@@ -105,6 +105,19 @@ ProfitLine _itemLine(
         kind: ProfitKind.returnCycle,
         date: item.returnedAt,
       );
+    case ItemStatus.returnedToSeller:
+      // 退卖家：从没卖出过，成本要算进来（退款 − 买入 − 费用 − 售后）。
+      return ProfitLine(
+        itemId: item.id,
+        status: ItemStatus.returnedToSeller,
+        buyPriceCents: item.buyPriceCents,
+        expenseCents: expenseCents,
+        afterSaleCents: afterSaleCents,
+        refundCents: item.refundCents,
+        refundReceived: item.refundReceived,
+        kind: ProfitKind.purchaseReturn,
+        date: item.returnedAt,
+      );
     case ItemStatus.scrapped:
       return ProfitLine(
         itemId: item.id,
@@ -139,6 +152,7 @@ class ItemDao {
   Stream<List<ItemListRow>> watchList({
     ItemStatus? status,
     Set<ItemStatus>? statuses,
+    IntakeStage? stage,
     String? keyword,
     DateField? dateField,
     DateRange? range,
@@ -156,6 +170,9 @@ class ItemDao {
       query.where(_db.items.status.isInValues(statuses.toList()));
     } else if (status != null) {
       query.where(_db.items.status.equalsValue(status));
+    }
+    if (stage != null) {
+      query.where(_db.items.intakeStage.equalsValue(stage));
     }
     final kw = keyword?.trim();
     if (kw != null && kw.isNotEmpty) {
@@ -350,6 +367,11 @@ class ItemDao {
           lines.add(
             _itemLine(item, expenseCents: expense, afterSaleCents: after),
           );
+        case ItemStatus.returnedToSeller:
+          // 退卖家已经结清：只出这一条损益，不再留资产占用。
+          lines.add(
+            _itemLine(item, expenseCents: expense, afterSaleCents: after),
+          );
         case ItemStatus.inStock:
         case ItemStatus.listed:
           lines.add(
@@ -413,6 +435,11 @@ class ItemDao {
       _db.afterSales,
     )..where((t) => t.itemId.equals(id))).write(
       AfterSalesCompanion(deletedAt: Value(now), updatedAt: Value(now)),
+    );
+    await (_db.update(
+      _db.inspections,
+    )..where((t) => t.itemId.equals(id))).write(
+      InspectionsCompanion(deletedAt: Value(now), updatedAt: Value(now)),
     );
   }
 

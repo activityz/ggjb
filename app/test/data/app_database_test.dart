@@ -35,8 +35,8 @@ void main() {
     return rows.map((r) => r.data['label']! as String).toList();
   }
 
-  test('schemaVersion 是 10', () {
-    expect(db.schemaVersion, 10);
+  test('schemaVersion 是 11', () {
+    expect(db.schemaVersion, 11);
   });
 
   test('七张业务表都建出来了', () async {

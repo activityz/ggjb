@@ -4,8 +4,8 @@ import 'package:ggjb/domain/enums.dart';
 
 void main() {
   group('ExcelSchema 表头', () {
-    test('商品表 35 列且没有重复列名', () {
-      expect(ExcelSchema.itemHeaders.length, 35);
+    test('商品表 39 列且没有重复列名', () {
+      expect(ExcelSchema.itemHeaders.length, 39);
       expect(
         ExcelSchema.itemHeaders.toSet().length,
         ExcelSchema.itemHeaders.length,

@@ -146,6 +146,11 @@ class ExcelExportService {
             : TextCellValue(ExcelSchema.boolLabel(item.refundReceived)),
         _text(item.returnedAt == null ? null : _date.format(item.returnedAt!)),
         _text(item.returnNote),
+        // 入库：库归属与两轮签名（签名只是名字快照，供核对用）。
+        TextCellValue(ExcelSchema.bucketLabel(item.stockBucket)),
+        TextCellValue(ExcelSchema.intakeStageLabel(item.intakeStage)),
+        _text(item.firstReviewer),
+        _text(item.secondReviewer),
       ]);
     }
 

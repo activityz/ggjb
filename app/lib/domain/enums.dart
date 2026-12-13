@@ -17,6 +17,8 @@ enum ItemStatus {
   sold('sold', '已卖出'),
   completed('completed', '已到账'),
   returned('returned', '已退货'),
+  /// 风险库机器**退货给卖家**（从没卖出过），账面上与买家退货分开。
+  returnedToSeller('returned_to_seller', '已退卖家'),
   scrapped('scrapped', '已报废');
 
   const ItemStatus(this.dbValue, this.label);
@@ -118,6 +120,9 @@ enum AttachmentRole {
   /// 转换器会回落到 [other]，不会崩，也不会丢图。
   warrantyCard('warranty_card', '保修卡'),
 
+  /// 验机步骤的附件：图片、视频或其他文件，挂在某个步骤的某一轮上。
+  inspection('inspection', '验机附件'),
+
   other('other', '其他');
 
   const AttachmentRole(this.dbValue, this.label);
@@ -151,6 +156,82 @@ enum WarrantyStatus {
   static WarrantyStatus fromDb(String value) => values.firstWhere(
         (e) => e.dbValue == value,
         orElse: () => WarrantyStatus.none,
+      );
+}
+
+/// 库归属：正常库 / 风险库。
+///
+/// **不进字典**：默认值由验机结论推导、红绿配色、Excel 映射都按这两个值写死；
+/// 允许用户随便加一个「报废库」，代码里的确认规则就没有分支可走了。
+enum StockBucket {
+  normal('normal', '正常库'),
+  risk('risk', '风险库');
+
+  const StockBucket(this.dbValue, this.label);
+
+  final String dbValue;
+  final String label;
+
+  static StockBucket fromDb(String value) => values.firstWhere(
+        (e) => e.dbValue == value,
+        orElse: () => StockBucket.normal,
+      );
+}
+
+/// 入库阶段。
+///
+/// [pendingFirst] 只在「二审发现两轮不一致、退回一审重验」时出现；
+/// 创建流程里一审签名之前商品还不存在，所以没有「待一审」这个初始态。
+enum IntakeStage {
+  pendingFirst('pending_first', '待一审'),
+  pendingSecond('pending_second', '待二审'),
+  stocked('stocked', '已入库');
+
+  const IntakeStage(this.dbValue, this.label);
+
+  final String dbValue;
+  final String label;
+
+  bool get isStocked => this == IntakeStage.stocked;
+
+  /// 还没走完两轮（不能上架、不能卖出、库未定稿）。
+  bool get isPending => !isStocked;
+
+  static IntakeStage fromDb(String value) => values.firstWhere(
+        (e) => e.dbValue == value,
+        orElse: () => IntakeStage.stocked,
+      );
+}
+
+/// 验机轮次：一审 / 二审各留一套记录，互不覆盖。
+enum InspectionStage {
+  first('first', '一审'),
+  second('second', '二审');
+
+  const InspectionStage(this.dbValue, this.label);
+
+  final String dbValue;
+  final String label;
+
+  static InspectionStage fromDb(String value) => values.firstWhere(
+        (e) => e.dbValue == value,
+        orElse: () => InspectionStage.first,
+      );
+}
+
+/// 单项验机结论。
+enum InspectionResult {
+  pass('pass', '通过'),
+  fail('fail', '未通过');
+
+  const InspectionResult(this.dbValue, this.label);
+
+  final String dbValue;
+  final String label;
+
+  static InspectionResult fromDb(String value) => values.firstWhere(
+        (e) => e.dbValue == value,
+        orElse: () => InspectionResult.pass,
       );
 }
 
@@ -216,4 +297,44 @@ class AttachmentRoleConverter extends TypeConverter<AttachmentRole, String> {
 
   @override
   String toSql(AttachmentRole value) => value.dbValue;
+}
+
+class StockBucketConverter extends TypeConverter<StockBucket, String> {
+  const StockBucketConverter();
+
+  @override
+  StockBucket fromSql(String fromDb) => StockBucket.fromDb(fromDb);
+
+  @override
+  String toSql(StockBucket value) => value.dbValue;
+}
+
+class IntakeStageConverter extends TypeConverter<IntakeStage, String> {
+  const IntakeStageConverter();
+
+  @override
+  IntakeStage fromSql(String fromDb) => IntakeStage.fromDb(fromDb);
+
+  @override
+  String toSql(IntakeStage value) => value.dbValue;
+}
+
+class InspectionStageConverter extends TypeConverter<InspectionStage, String> {
+  const InspectionStageConverter();
+
+  @override
+  InspectionStage fromSql(String fromDb) => InspectionStage.fromDb(fromDb);
+
+  @override
+  String toSql(InspectionStage value) => value.dbValue;
+}
+
+class InspectionResultConverter extends TypeConverter<InspectionResult, String> {
+  const InspectionResultConverter();
+
+  @override
+  InspectionResult fromSql(String fromDb) => InspectionResult.fromDb(fromDb);
+
+  @override
+  String toSql(InspectionResult value) => value.dbValue;
 }

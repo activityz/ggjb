@@ -21,6 +21,7 @@ import '../../sync/host_server.dart';
 import '../../sync/merge.dart';
 import '../../domain/app_paths.dart';
 import '../dict/dict_manage_page.dart';
+import '../staff/staff_page.dart';
 import '../operating/operating_cost_page.dart';
 
 class DbStats {
@@ -250,6 +251,18 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     subtitle: Text(deviceName),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: _renameDevice,
+                  ),
+                  const Divider(height: 1),
+                  ListTile(
+                    leading: const Icon(Icons.badge_outlined),
+                    title: const Text('人员与密码'),
+                    subtitle: const Text('验机签名的三个人；每人一个 4 位密码'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const StaffPage(),
+                      ),
+                    ),
                   ),
                   const Divider(height: 1),
                   ListTile(

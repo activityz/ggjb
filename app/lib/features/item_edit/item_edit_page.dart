@@ -7,9 +7,14 @@ import '../../app/providers.dart';
 import '../../data/repo/item_repository.dart';
 import '../../domain/dict_seeds.dart';
 import '../../domain/enums.dart';
+import '../../domain/inspection_steps.dart';
+import '../../domain/intake_rules.dart';
 import '../../domain/merchant_warranty.dart';
 import '../../domain/money.dart';
 import '../common/dict_field.dart';
+import '../inspection/inspection_page.dart';
+import '../inspection/inspection_session.dart';
+import '../inspection/signature_sheet.dart';
 
 /// 新建 / 编辑商品。
 ///
@@ -74,6 +79,13 @@ class _ItemEditPageState extends ConsumerState<ItemEditPage> {
   /// 卖出时必填，默认开始 = 当天、到期 = 一年后。
   DateTime? _merchantStart;
   DateTime? _merchantEnd;
+
+  /// 一审验机会话。新建为空；编辑时从库里回填该轮的结论与附件。
+  InspectionSession _inspection = InspectionSession();
+  Map<String, InspectionResult> _storedResults = const {};
+  bool _hasStoredInspection = false;
+  IntakeStage _stage = IntakeStage.stocked;
+  StockBucket _bucket = StockBucket.normal;
   bool _loading = true;
   bool _saving = false;
 
@@ -90,6 +102,8 @@ class _ItemEditPageState extends ConsumerState<ItemEditPage> {
     } else {
       _loading = false;
       _buyDate = DateTime.now();
+      // 目前只收手机：分类固定，不再让人选（字典里其他品类先留着给历史数据）。
+      _category.text = phoneCategory;
     }
   }
 
@@ -120,6 +134,7 @@ class _ItemEditPageState extends ConsumerState<ItemEditPage> {
       _tradeIn.text =
           item.tradeInCents == null ? '' : Money(item.tradeInCents!).toPlainString();
       _status = item.status;
+      _bucket = item.stockBucket;
       _buyDate = item.buyDate;
       _sellDate = item.sellDate;
       _originalSellPrice = item.sellPriceCents;
@@ -156,6 +171,18 @@ class _ItemEditPageState extends ConsumerState<ItemEditPage> {
             ),
           ),
         );
+
+      // 一审那一轮的验机：结论与附件从库里回填，二审那一轮不在这里碰。
+      _stage = item.intakeStage;
+      final dao = ref.read(inspectionDaoProvider);
+      final results = await dao.resultsOf(id, InspectionStage.first);
+      final files = await dao.attachmentsOf(id, InspectionStage.first);
+      _inspection = InspectionSession(
+        results: Map.of(results),
+        storedFiles: files,
+      );
+      _storedResults = Map.of(results);
+      _hasStoredInspection = results.isNotEmpty || files.isNotEmpty;
     }
     setState(() => _loading = false);
   }
@@ -286,12 +313,7 @@ class _ItemEditPageState extends ConsumerState<ItemEditPage> {
               ),
             ],
           ),
-          DictField(
-            controller: _category,
-            label: '分类',
-            kind: DictSeeds.kindCategory,
-            hint: '手机 / 耳机 / 显卡…',
-          ),
+          _categoryField(),
           Row(
             children: [
               Expanded(
@@ -329,6 +351,10 @@ class _ItemEditPageState extends ConsumerState<ItemEditPage> {
             hint: '非必填；保修卡上会印这串号',
           ),
 
+          _section('入库'),
+          _bucketSummary(),
+          if (_isPhone) _inspectionSection() else _nonPhoneHint(),
+
           _section('厂家保修'),
           DropdownButtonFormField<WarrantyStatus>(
             initialValue: _warrantyStatus,
@@ -357,24 +383,7 @@ class _ItemEditPageState extends ConsumerState<ItemEditPage> {
 
           const SizedBox(height: 8),
           _section('卖出情况'),
-          DropdownButtonFormField<ItemStatus>(
-            initialValue: _status,
-            decoration: InputDecoration(
-              labelText: '状态',
-              helperText: widget.itemId == null
-                  ? null
-                  : '已保存的记录不能在这里改状态，请到详情页操作',
-            ),
-            items: ItemStatus.values
-                .where(
-                  (s) => widget.itemId != null || s != ItemStatus.returned,
-                )
-                .map((s) => DropdownMenuItem(value: s, child: Text(s.label)))
-                .toList(),
-            // 编辑已有记录时状态只读：状态流转带着卖出价、到账、退款留痕、
-            // 售后这些副作用，只能走详情页的操作按钮，不能从表单里改。
-            onChanged: widget.itemId == null ? _onStatusChanged : null,
-          ),
+          _statusRow(),
           if (isSellSide) ...[
             const SizedBox(height: 12),
             Row(
@@ -495,6 +504,221 @@ class _ItemEditPageState extends ConsumerState<ItemEditPage> {
               ),
         ),
       );
+
+  bool get _isPhone => isPhoneCategory(_category.text);
+
+  /// 分类固定显示、不可改：目前只收手机。
+  ///
+  /// 历史数据里如果有别的分类（耳机、相机…），原样显示、原样保存，
+  /// 不做任何回填 —— 否则老记录会被悄悄改成手机。
+  Widget _categoryField() {
+    final value = _category.text.trim().isEmpty
+        ? phoneCategory
+        : _category.text.trim();
+    final locked = widget.itemId == null;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: InputDecorator(
+        decoration: InputDecoration(
+          labelText: '分类',
+          helperText: locked ? '目前只收手机，分类固定' : '分类不可修改',
+        ),
+        child: Row(
+          children: [
+            Expanded(child: Text(value)),
+            Icon(
+              Icons.lock_outline,
+              size: 16,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 库：这里只展示按结论推导的值。
+  ///
+  /// 二审签名时才允许改（与结论不符要二次确认）—— 改库等于改「能不能卖」，
+  /// 不该在一审、一个人还没复核时就给这个权限。
+  Widget _bucketSummary() {
+    final theme = Theme.of(context);
+    final bucket = defaultBucket(_inspection.results);
+    final color = bucket == StockBucket.risk
+        ? context.palette.loss
+        : context.palette.profit;
+    final pending = _isPhone && _stage != IntakeStage.stocked;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        children: [
+          Text('库', style: theme.textTheme.bodyMedium),
+          const SizedBox(width: 16),
+          Text(
+            pending ? '${bucket.label}（待二审定稿）' : bucket.label,
+            style: TextStyle(color: color, fontWeight: FontWeight.w700),
+          ),
+          const Spacer(),
+          if (pending)
+            Text(
+              '二审时可改',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _nonPhoneHint() => Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Text(
+          '非手机品类不走验机与二审，保存即入库（正常库）。',
+          style: TextStyle(
+            fontSize: 12,
+            height: 1.4,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+      );
+
+  /// 卖出情况的状态：只读。
+  ///
+  /// 「在库」只属于**已入库 + 正常库**：还没二审、或者进了风险库，一律显示未入库。
+  /// 状态的流转（上架 / 卖出 / 到账 / 退货）都带副作用，只能去详情页做，
+  /// 那里会校验能不能卖；表单里不给改。
+  Widget _statusRow() {
+    final theme = Theme.of(context);
+    final isNew = widget.itemId == null;
+    final bucket = isNew ? defaultBucket(_inspection.results) : _bucket;
+    final label = isNew
+        ? '未入库'
+        : displayStatusLabel(_status, _stage, bucket);
+    final blocked = label == '未入库';
+    final color = blocked
+        ? context.palette.warning
+        : _status.isRealized
+        ? context.palette.profit
+        : theme.colorScheme.primary;
+
+    final hint = isNew
+        ? '新建时一律是「未入库」：先完成一审、二审，进入正常库后才算在库、才能卖。'
+        : bucket == StockBucket.risk
+        ? '风险库的商品不能上架、不能卖出；要卖得先重新验机并完成二审转为正常库。'
+        : blocked
+        ? '待二审：完成二审并进入正常库后才算在库。'
+        : '状态流转（上架 / 卖出 / 到账 / 退货）在详情页操作，那里会校验能不能卖。';
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text('状态', style: theme.textTheme.bodyMedium),
+              const SizedBox(width: 16),
+              Text(
+                label,
+                style: TextStyle(
+                  color: color,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            hint,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              height: 1.5,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _inspectionSection() {
+    final theme = Theme.of(context);
+    final filled = _inspection.filled;
+    final fails = _inspection.fails;
+    final rework = _stage == IntakeStage.pendingFirst;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surfaceContainerHighest.withAlpha(40),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '验机 15 项 · 已填 $filled/15'
+                    '${fails > 0 ? ' · 未通过 $fails' : ''}',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                FilledButton.tonal(
+                  onPressed: _openInspection,
+                  child: Text(filled == 0 ? '去验机' : '继续验机'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              rework
+                  ? '二审认为两轮结论不一致，已退回一审：改完点保存并签名，回到待二审；'
+                        '二审已填的内容不会丢。'
+                  : _hasStoredInspection
+                  ? '改动任何一项结论或附件后，保存时需要一审签名。'
+                  : '15 项全部选完后才能保存；保存时由本人输入密码签名。',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+                height: 1.5,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openInspection() async {
+    await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => InspectionPage(
+          title: '验机（一审）',
+          session: _inspection,
+          hint: '15 项都要选：通过 / 未通过。每一项都可以拍图、录视频或传文件留证。',
+        ),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
+  /// 本次编辑有没有动过验机（结论、新增附件、删除附件）。
+  bool _inspectionChanged() {
+    if (_inspection.pendingFiles.isNotEmpty || _inspection.removedIds.isNotEmpty) {
+      return true;
+    }
+    if (_storedResults.length != _inspection.results.length) return true;
+    for (final entry in _storedResults.entries) {
+      if (_inspection.results[entry.key] != entry.value) return true;
+    }
+    return false;
+  }
 
   Widget _sectionWithAction(String title, String action, VoidCallback onTap) => Padding(
         padding: const EdgeInsets.only(top: 8, bottom: 4),
@@ -699,22 +923,6 @@ class _ItemEditPageState extends ConsumerState<ItemEditPage> {
     });
   }
 
-  /// 切换商品状态。
-  ///
-  /// 切到卖出侧时把商家保修预填成「当天 → 一年后」。只在两个日期都还空着时
-  /// 才填：用户改过的日期不能被一次状态切换重置。
-  void _onStatusChanged(ItemStatus? value) {
-    if (value == null) return;
-    setState(() {
-      _status = value;
-      if (value.isRealized && _merchantStart == null && _merchantEnd == null) {
-        final start = DateTime.now();
-        _merchantStart = start;
-        _merchantEnd = addOneYear(start);
-      }
-    });
-  }
-
   Future<void> _pickMerchantStart() async {
     final picked = await showDatePicker(
       context: context,
@@ -821,6 +1029,33 @@ class _ItemEditPageState extends ConsumerState<ItemEditPage> {
       );
     }
 
+    // 入库：手机必须 15 项齐全；改动验机必须本人签名（退回一审后重填也要签）。
+    final phone = isPhoneCategory(_category.text);
+    final inspectionChanged = phone && _inspectionChanged();
+    SignatureDraft? signature;
+    if (phone) {
+      final error = inspectionError(
+        category: _category.text,
+        isNew: widget.itemId == null,
+        hasStored: _hasStoredInspection,
+        results: _inspection.results,
+      );
+      if (error != null) {
+        _toast(error);
+        return;
+      }
+      final needsSign =
+          inspectionChanged || _stage == IntakeStage.pendingFirst;
+      if (needsSign) {
+        signature = await showSignatureSheet(
+          context,
+          title: '一审签名',
+          hint: '选你自己，输入你自己设的 4 位密码。签完这台机器进入待二审。',
+        );
+        if (signature == null) return;
+      }
+    }
+
     setState(() => _saving = true);
     try {
       final repo = ref.read(itemRepositoryProvider);
@@ -865,10 +1100,25 @@ class _ItemEditPageState extends ConsumerState<ItemEditPage> {
           returnNote: _returnNote,
         ),
         expenseDrafts,
+        inspection: phone ? _inspection.toDraft() : null,
+        signature: signature,
       );
       if (!mounted) return;
       ref.invalidate(profitSummaryProvider);
+      ref.invalidate(itemListProvider);
+      ref.invalidate(itemInspectionsProvider);
+      ref.invalidate(itemInspectionAttachmentsProvider);
+      if (phone && inspectionChanged) {
+        // 明确告诉用户「这一保存把机器打回待二审了」，否则下一步会懵。
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('已保存并签名，进入待二审；二审通过后才能上架或卖出')),
+        );
+      }
       Navigator.of(context).pop(true);
+    } on IntakeException catch (e) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      _toast(e.message);
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);

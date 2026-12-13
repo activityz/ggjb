@@ -136,20 +136,20 @@ class AppPaths {
     }
   }
 
-  /// 升级到 schema v10 之前把库备份一份。
+  /// 升级到 schema v11 之前把库备份一份。
   ///
-  /// 只备份 **user_version < 10** 的库：全新安装的 v10 库第二次启动时
+  /// 只备份 **user_version < 11** 的库：全新安装的 v11 库第二次启动时
   /// 不能把自己复制成 `.bak-v9-*`，否则回滚判断会被误导。
-  /// 只备份一次：成功后在同级写 `<db>.v10-backup` 标记，之后启动直接跳过。
+  /// 只备份一次：成功后在同级写 `<db>.v11-backup` 标记，之后启动直接跳过。
   /// -wal / -shm 一起复制：WAL 模式下只拷主文件会丢最近写入。
   static Future<File?> backupBeforeUpgrade({String? sourcePath}) async {
     final src = File(sourcePath ?? await databasePath());
     if (!await src.exists()) return null;
 
     final version = await _userVersionOf(src);
-    if (version >= 10) return null;
+    if (version >= 11) return null;
 
-    final marker = File('${src.path}.v10-backup');
+    final marker = File('${src.path}.v11-backup');
     if (await marker.exists()) return null;
 
     final now = DateTime.now();

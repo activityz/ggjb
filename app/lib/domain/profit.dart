@@ -25,6 +25,9 @@ enum ProfitKind {
   /// 退货轮：只含本轮费用与售后，收入是净现金。
   returnCycle,
 
+  /// 退卖家：从没卖出过，按「退款 − 买入 − 费用 − 售后」结算。
+  purchaseReturn,
+
   /// 取消成交：货回到在库，本轮费用算损失。
   cancelled,
 
@@ -95,6 +98,7 @@ class ProfitLine {
       _kind ??
       switch (status) {
         ItemStatus.returned => ProfitKind.returnCycle,
+        ItemStatus.returnedToSeller => ProfitKind.purchaseReturn,
         ItemStatus.inStock || ItemStatus.listed => ProfitKind.asset,
         _ => ProfitKind.sale,
       };
@@ -122,6 +126,9 @@ class ProfitLine {
         return (refundReceived ? (sellPriceCents ?? 0) : 0) -
             refundCents -
             afterSaleCents;
+      case ProfitKind.purchaseReturn:
+        // 退给卖家：拿回多少减掉买入 + 费用 + 售后。
+        return (refundReceived ? refundCents : 0) - totalCostCents;
       case ProfitKind.sale:
         switch (status) {
           case ItemStatus.sold:
@@ -136,6 +143,8 @@ class ProfitLine {
                 refundCents -
                 expenseCents -
                 afterSaleCents;
+          case ItemStatus.returnedToSeller:
+            return (refundReceived ? refundCents : 0) - totalCostCents;
           case ItemStatus.inStock:
           case ItemStatus.listed:
             return null;
@@ -156,6 +165,9 @@ class ProfitLine {
     switch (kind) {
       case ProfitKind.returnCycle:
         return (refundReceived ? (sellPriceCents ?? 0) : 0) - refundCents;
+      case ProfitKind.purchaseReturn:
+        // 退卖家：拿回的是退款，不算「卖货回款」。
+        return 0;
       case ProfitKind.sale:
         return sellPriceCents ?? 0;
       case ProfitKind.cancelled:
@@ -172,6 +184,7 @@ class ProfitSummary {
     required this.settledProfitCents,
     required this.unsettledProfitCents,
     required this.returnProfitCents,
+    required this.purchaseReturnProfitCents,
     required this.scrappedProfitCents,
     required this.cancelledProfitCents,
     required this.tradeInTotalCents,
@@ -183,6 +196,7 @@ class ProfitSummary {
     required this.completedCount,
     required this.receivableCount,
     required this.returnCount,
+    required this.purchaseReturnCount,
     required this.scrappedCount,
     required this.cancelledCount,
     required this.activeCount,
@@ -193,6 +207,7 @@ class ProfitSummary {
     settledProfitCents: 0,
     unsettledProfitCents: 0,
     returnProfitCents: 0,
+    purchaseReturnProfitCents: 0,
     scrappedProfitCents: 0,
     cancelledProfitCents: 0,
     tradeInTotalCents: 0,
@@ -204,6 +219,7 @@ class ProfitSummary {
     completedCount: 0,
     receivableCount: 0,
     returnCount: 0,
+    purchaseReturnCount: 0,
     scrappedCount: 0,
     cancelledCount: 0,
     activeCount: 0,
@@ -220,6 +236,9 @@ class ProfitSummary {
 
   /// 退货轮损益合计（净现金 − 本轮费用 − 本轮售后），可正可负。
   final int returnProfitCents;
+
+  /// 退卖家损益合计（退款 − 买入 − 费用 − 售后），可正可负。
+  final int purchaseReturnProfitCents;
 
   /// 报废轮损益合计，恒 ≤ 0。
   final int scrappedProfitCents;
@@ -254,6 +273,9 @@ class ProfitSummary {
   /// 退货轮数。
   final int returnCount;
 
+  /// 退卖家轮数。
+  final int purchaseReturnCount;
+
   /// 报废轮数。
   final int scrappedCount;
 
@@ -269,6 +291,7 @@ class ProfitSummary {
   int get totalProfitCents =>
       realizedProfitCents +
       returnProfitCents +
+      purchaseReturnProfitCents +
       scrappedProfitCents +
       cancelledProfitCents;
 
@@ -277,10 +300,14 @@ class ProfitSummary {
 
   /// 了结轮数（卖出轮 + 退货轮 + 报废轮 + 取消轮）。
   int get closedCount =>
-      soldCount + returnCount + scrappedCount + cancelledCount;
+      soldCount +
+      returnCount +
+      purchaseReturnCount +
+      scrappedCount +
+      cancelledCount;
 
   /// 退货 + 报废的轮数（兼容旧字段名）。
-  int get lossClosedCount => returnCount + scrappedCount;
+  int get lossClosedCount => returnCount + purchaseReturnCount + scrappedCount;
 
   /// 平均每笔已实现净额。
   int? get averageRealizedCents =>
@@ -298,6 +325,8 @@ class ProfitSummary {
     settledProfitCents: settledProfitCents + other.settledProfitCents,
     unsettledProfitCents: unsettledProfitCents + other.unsettledProfitCents,
     returnProfitCents: returnProfitCents + other.returnProfitCents,
+    purchaseReturnProfitCents:
+        purchaseReturnProfitCents + other.purchaseReturnProfitCents,
     scrappedProfitCents: scrappedProfitCents + other.scrappedProfitCents,
     cancelledProfitCents: cancelledProfitCents + other.cancelledProfitCents,
     tradeInTotalCents: tradeInTotalCents + other.tradeInTotalCents,
@@ -311,6 +340,7 @@ class ProfitSummary {
     completedCount: completedCount + other.completedCount,
     receivableCount: receivableCount + other.receivableCount,
     returnCount: returnCount + other.returnCount,
+    purchaseReturnCount: purchaseReturnCount + other.purchaseReturnCount,
     scrappedCount: scrappedCount + other.scrappedCount,
     cancelledCount: cancelledCount + other.cancelledCount,
     activeCount: activeCount + other.activeCount,
@@ -323,8 +353,9 @@ class ProfitSummary {
           realizedProfitCents == other.realizedProfitCents &&
           settledProfitCents == other.settledProfitCents &&
           unsettledProfitCents == other.unsettledProfitCents &&
-          returnProfitCents == other.returnProfitCents &&
-          scrappedProfitCents == other.scrappedProfitCents &&
+      returnProfitCents == other.returnProfitCents &&
+      purchaseReturnProfitCents == other.purchaseReturnProfitCents &&
+      scrappedProfitCents == other.scrappedProfitCents &&
           cancelledProfitCents == other.cancelledProfitCents &&
           tradeInTotalCents == other.tradeInTotalCents &&
           closedLossCents == other.closedLossCents &&
@@ -334,8 +365,9 @@ class ProfitSummary {
           soldCount == other.soldCount &&
           completedCount == other.completedCount &&
           receivableCount == other.receivableCount &&
-          returnCount == other.returnCount &&
-          scrappedCount == other.scrappedCount &&
+      returnCount == other.returnCount &&
+      purchaseReturnCount == other.purchaseReturnCount &&
+      scrappedCount == other.scrappedCount &&
           cancelledCount == other.cancelledCount &&
           activeCount == other.activeCount;
 
@@ -384,6 +416,10 @@ class ProfitAggregate {
     this.refundedProceedsCents = 0,
     this.returnCount = 0,
     this.returnProfitCents = 0,
+    this.sellerReturnCount = 0,
+    this.sellerReturnProfitCents = 0,
+    this.sellerRefundCents = 0,
+    this.sellerReturnExpenseCents = 0,
     this.returnExpenseCents = 0,
     this.afterSaleTotalCents = 0,
     this.afterSaleCount = 0,
@@ -431,6 +467,18 @@ class ProfitAggregate {
 
   /// 退货轮损益合计（= summary.returnProfitCents）。
   final int returnProfitCents;
+
+  /// 退卖家轮数（与买家退货分开计数）。
+  final int sellerReturnCount;
+
+  /// 退卖家损益合计（= summary.purchaseReturnProfitCents）。
+  final int sellerReturnProfitCents;
+
+  /// 退卖家拿回来的退款合计。
+  final int sellerRefundCents;
+
+  /// 退卖家商品身上发生过的费用合计（买入侧运费 / 维修等）。
+  final int sellerReturnExpenseCents;
 
   /// 退货轮的本轮费用合计。
   final int returnExpenseCents;
@@ -545,6 +593,7 @@ class ProfitCalculator {
     var settled = 0;
     var unsettled = 0;
     var returnProfit = 0;
+    var purchaseReturnProfit = 0;
     var scrapped = 0;
     var cancelled = 0;
     var loss = 0;
@@ -556,6 +605,9 @@ class ProfitCalculator {
     var completedCount = 0;
     var receivableCount = 0;
     var returnCount = 0;
+    var purchaseReturnCount = 0;
+    var sellerRefund = 0;
+    var sellerExpense = 0;
     var scrappedCount = 0;
     var cancelledCount = 0;
     var realizedCost = 0;
@@ -603,6 +655,22 @@ class ProfitCalculator {
           closedAfterSale += line.afterSaleCents;
           afterSaleInPnl += line.afterSaleCents;
           sellProceeds += line.netCashCents;
+          if (profit < 0) {
+            loss += profit;
+            lossCount++;
+          }
+          continue;
+        case ProfitKind.purchaseReturn:
+          // 退卖家：退款 − 买入 − 费用 − 售后；负的一定进了结亏损。
+          final profit = line.profitCents ?? 0;
+          purchaseReturnProfit += profit;
+          purchaseReturnCount++;
+          sellerRefund += line.refundCents;
+          sellerExpense += line.expenseCents;
+          closedBuy += line.buyPriceCents;
+          closedExpense += line.expenseCents;
+          closedAfterSale += line.afterSaleCents;
+          afterSaleInPnl += line.afterSaleCents;
           if (profit < 0) {
             loss += profit;
             lossCount++;
@@ -656,6 +724,11 @@ class ProfitCalculator {
               if (line.refundReceived) {
                 refundedProceeds += line.sellPriceCents ?? 0;
               }
+            case ItemStatus.returnedToSeller:
+              purchaseReturnProfit += profit;
+              purchaseReturnCount++;
+              sellerRefund += line.refundCents;
+              sellerExpense += line.expenseCents;
             case ItemStatus.inStock:
             case ItemStatus.listed:
               break;
@@ -673,6 +746,7 @@ class ProfitCalculator {
         settledProfitCents: settled,
         unsettledProfitCents: unsettled,
         returnProfitCents: returnProfit,
+        purchaseReturnProfitCents: purchaseReturnProfit,
         scrappedProfitCents: scrapped,
         cancelledProfitCents: cancelled,
         tradeInTotalCents: tradeIn,
@@ -684,6 +758,7 @@ class ProfitCalculator {
         completedCount: completedCount,
         receivableCount: receivableCount,
         returnCount: returnCount,
+        purchaseReturnCount: purchaseReturnCount,
         scrappedCount: scrappedCount,
         cancelledCount: cancelledCount,
         activeCount: activeCount,
@@ -705,6 +780,10 @@ class ProfitCalculator {
       refundedProceedsCents: refundedProceeds,
       returnCount: returnCount,
       returnProfitCents: returnProfit,
+      sellerReturnCount: purchaseReturnCount,
+      sellerReturnProfitCents: purchaseReturnProfit,
+      sellerRefundCents: sellerRefund,
+      sellerReturnExpenseCents: sellerExpense,
       returnExpenseCents: returnExpense,
       afterSaleTotalCents: afterSaleTotal,
       afterSaleCount: afterSaleCount,

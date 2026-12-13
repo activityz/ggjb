@@ -7,10 +7,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/palette.dart';
 import '../../app/providers.dart';
+import '../../data/db/app_database.dart';
 import '../../app/theme.dart';
 import '../../data/dao/item_dao.dart';
 import '../../domain/date_period.dart';
 import '../../domain/enums.dart';
+import '../../domain/intake_rules.dart';
 import '../../domain/money.dart';
 import '../../ui/glass_card.dart';
 import '../../ui/particles.dart';
@@ -41,6 +43,9 @@ class _ItemListPageState extends ConsumerState<ItemListPage> {
   /// （已卖出 + 已到账 / 在库 + 挂出），点进来必须能一次看全。
   Set<ItemStatus> _statuses = const <ItemStatus>{};
 
+  /// 入库阶段筛选（待一审 / 待二审 / 已入库）：二审人靠它找「轮到我处理的机器」。
+  IntakeStage? _stage;
+
   /// 日期筛选：字段（买入 / 卖出）+ 自定义区间。
   ///
   /// 区间两端都可以只填一头，全空就是不筛。`_dateField` 单独为 null 时
@@ -70,6 +75,7 @@ class _ItemListPageState extends ConsumerState<ItemListPage> {
       _dateField = init.dateField;
       _range = init.range;
       _onlyLoss = init.onlyLoss;
+      _stage = init.stage;
       if (init.keyword.isNotEmpty) _searchController.text = init.keyword;
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -94,6 +100,7 @@ class _ItemListPageState extends ConsumerState<ItemListPage> {
   Widget build(BuildContext context) {
     final filter = ItemFilter(
       statuses: _statuses,
+      stage: _stage,
       keyword: _keyword,
       dateField: _dateField,
       range: _range,
@@ -177,6 +184,18 @@ class _ItemListPageState extends ConsumerState<ItemListPage> {
                         _statusChip(null, '全部'),
                         for (final s in ItemStatus.values)
                           _statusChip(s, s.label),
+                        const SizedBox(width: 8),
+                        for (final stage in IntakeStage.values)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: FilterChip(
+                              label: Text(stage.label),
+                              selected: _stage == stage,
+                              onSelected: (selected) => setState(
+                                () => _stage = selected ? stage : null,
+                              ),
+                            ),
+                          ),
                       ],
                     ),
                   ),
@@ -190,6 +209,7 @@ class _ItemListPageState extends ConsumerState<ItemListPage> {
                           return _EmptyList(
                             hasFilter:
                                 _statuses.isNotEmpty ||
+                                _stage != null ||
                                 _keyword.isNotEmpty ||
                                 _onlyLoss ||
                                 (_dateField != null && !_range.isEmpty),
@@ -613,7 +633,13 @@ class _ItemTile extends StatelessWidget {
                       const _TradeInBadge(),
                       const SizedBox(width: 6),
                     ],
-                    _StatusBadge(status: item.status),
+                    _StatusBadge(
+                      status: item.status,
+                      stage: item.intakeStage,
+                      bucket: item.stockBucket,
+                    ),
+                    const SizedBox(width: 6),
+                    _IntakeBadge(item: item),
                     IconButton(
                       tooltip: '保修卡',
                       visualDensity: VisualDensity.compact,
@@ -819,14 +845,24 @@ class _TradeInBadge extends StatelessWidget {
 }
 
 class _StatusBadge extends StatelessWidget {
-  const _StatusBadge({required this.status});
+  const _StatusBadge({
+    required this.status,
+    required this.stage,
+    required this.bucket,
+  });
 
   final ItemStatus status;
+  final IntakeStage stage;
+  final StockBucket bucket;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final color = switch (status) {
+    final label = displayStatusLabel(status, stage, bucket);
+    final blocked = label == '未入库';
+    final color = blocked
+        ? context.palette.warning
+        : switch (status) {
       ItemStatus.inStock => scheme.primary,
       ItemStatus.listed => context.palette.warning,
       // 已卖出但钱没到：钱还没进兜，按待收款色提醒。
@@ -834,6 +870,7 @@ class _StatusBadge extends StatelessWidget {
       // 已到账：钱真到手了，才用「赚到」的绿色。
       ItemStatus.completed => context.palette.profit,
       ItemStatus.returned => context.palette.loss,
+      ItemStatus.returnedToSeller => context.palette.loss,
       ItemStatus.scrapped => scheme.outline,
     };
 
@@ -844,7 +881,7 @@ class _StatusBadge extends StatelessWidget {
         borderRadius: BorderRadius.circular(4),
       ),
       child: Text(
-        status.label,
+        label,
         style: TextStyle(
           fontSize: 11,
           color: color,
@@ -959,6 +996,40 @@ class _EmptyList extends StatelessWidget {
               style: TextStyle(color: scheme.onSurfaceVariant),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 入库标识：待一审 / 待二审优先显示；已入库的风险库显示「风险库」。
+///
+/// 三者互斥：待状态的商品库还没定稿，不该同时出现「风险库」。
+class _IntakeBadge extends StatelessWidget {
+  const _IntakeBadge({required this.item});
+
+  final Item item;
+
+  @override
+  Widget build(BuildContext context) {
+    final pending = item.intakeStage.isPending;
+    if (!pending && item.stockBucket != StockBucket.risk) {
+      return const SizedBox.shrink();
+    }
+    final color = pending ? context.palette.warning : context.palette.loss;
+    final label = pending ? item.intakeStage.label : '风险库';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 11,
+          color: color,
+          fontWeight: FontWeight.w600,
         ),
       ),
     );

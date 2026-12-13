@@ -99,6 +99,19 @@ class ExcelSchema {
   static const String returnedAt = '退货日期';
   static const String returnNote = '退货备注';
 
+  // -------------------------------------------------------------------
+  // v11 入库（库归属 / 入库状态 / 两轮签名）：追加在商品表最后
+  // -------------------------------------------------------------------
+  /// 库归属（正常库 / 风险库）。
+  static const String stockBucket = '库';
+
+  /// 入库状态（待一审 / 待二审 / 已入库）。
+  static const String intakeStage = '入库状态';
+
+  /// 一审签名人与二审签名人（名字文本快照，导入不校验是否在人员表里）。
+  static const String firstReviewer = '一审人';
+  static const String secondReviewer = '二审人';
+
   static const List<String> itemHeaders = <String>[
     id,
     title,
@@ -135,6 +148,10 @@ class ExcelSchema {
     refundReceived,
     returnedAt,
     returnNote,
+    stockBucket,
+    intakeStage,
+    firstReviewer,
+    secondReviewer,
   ];
 
   /// 只读列：导出时算好写死，导入时直接忽略用户改的值。
@@ -337,6 +354,30 @@ class ExcelSchema {
   }
 
   static String sideLabel(ExpenseSide value) => value.label;
+
+  static String bucketLabel(StockBucket value) => value.label;
+
+  /// 库：中文标签与库内文本（normal / risk）都认；认不出返回 null，
+  /// 由导入端报行级错误 —— 默默当成正常库等于把风险机洗白。
+  static StockBucket? bucketFromLabel(String raw) {
+    final text = raw.trim();
+    if (text.isEmpty) return null;
+    for (final value in StockBucket.values) {
+      if (value.label == text || value.dbValue == text) return value;
+    }
+    return null;
+  }
+
+  static String intakeStageLabel(IntakeStage value) => value.label;
+
+  static IntakeStage? intakeStageFromLabel(String raw) {
+    final text = raw.trim();
+    if (text.isEmpty) return null;
+    for (final value in IntakeStage.values) {
+      if (value.label == text || value.dbValue == text) return value;
+    }
+    return null;
+  }
 
   static ExpenseSide? sideFromLabel(String raw) {
     final text = raw.trim();

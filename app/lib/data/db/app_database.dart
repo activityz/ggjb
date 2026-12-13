@@ -24,6 +24,8 @@ part 'app_database.g.dart';
     OperatingCosts,
     AfterSales,
     SaleCycles,
+    Inspections,
+    Staff,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -52,8 +54,12 @@ class AppDatabase extends _$AppDatabase {
   /// - v10 商品级退货退款：`items` 增加 `refund_cents` / `refund_received` /
   ///   `returned_at` / `return_note`；退款从最新 `returned` 轮搬回商品。
   ///   `sale_cycles` 保留但不再读写。迁移前备份 `.bak-v9-<时间戳>`
+  /// - v11 入库：`items` 增加 `stock_bucket`（默认 normal）、`intake_stage`
+  ///   （默认 stocked）与两轮签名四列；`attachments` 增加 `step_key` / `stage`；
+  ///   新增 `inspections`（带 stage）与 `staff`（人员 + 密码散列）。
+  ///   迁移前备份 `.bak-v10-<时间戳>`
   @override
-  int get schemaVersion => 10;
+  int get schemaVersion => 11;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -61,6 +67,7 @@ class AppDatabase extends _$AppDatabase {
           await m.createAll();
           await _createIndexes();
           await _seedDicts();
+          await _seedStaff();
         },
         onUpgrade: (Migrator m, int from, int to) async {
           if (from < 2) {
@@ -179,6 +186,38 @@ class AppDatabase extends _$AppDatabase {
             await _addColumnIfMissing(m, items, items.returnNote);
             await _migrateLatestReturnToItem();
           }
+          if (from < 11) {
+            // 入库：六列 + 附件两列 + 两张新表 + 内置三人。
+            // 顺序必须与 tables.dart 声明顺序一致（列序参与同步兼容性校验）。
+            await _addColumnIfMissing(m, items, items.stockBucket);
+            await _addColumnIfMissing(m, items, items.intakeStage);
+            await _addColumnIfMissing(m, items, items.firstReviewer);
+            await _addColumnIfMissing(m, items, items.firstReviewedAt);
+            await _addColumnIfMissing(m, items, items.secondReviewer);
+            await _addColumnIfMissing(m, items, items.secondReviewedAt);
+
+            await _addColumnIfMissing(m, attachments, attachments.stepKey);
+            await _addColumnIfMissing(m, attachments, attachments.stage);
+
+            await _createTableIfMissing(m, inspections);
+            await _createTableIfMissing(m, staff);
+
+            await customStatement(
+              'CREATE INDEX IF NOT EXISTS idx_inspections_item_stage '
+              'ON inspections(item_id, step_key, stage)',
+            );
+            await customStatement(
+              'CREATE INDEX IF NOT EXISTS idx_inspections_updated_at '
+              'ON inspections(updated_at)',
+            );
+            await customStatement(
+              'CREATE INDEX IF NOT EXISTS idx_staff_updated_at '
+              'ON staff(updated_at)',
+            );
+
+            // 老数据全部是「已入库 + 正常库」；人员只补名字，不猜任何密码。
+            await _seedStaff();
+          }
         },
         beforeOpen: (details) async {
           // SQLite 默认不校验外键，必须每个连接显式打开。
@@ -208,6 +247,21 @@ class AppDatabase extends _$AppDatabase {
     final exists = info.any((row) => row.data['name'] == column.name);
     if (!exists) {
       await m.addColumn(table, column);
+    }
+  }
+
+  /// 建表但允许已存在。
+  ///
+  /// 与 [_addColumnIfMissing] 同理：迁移中途被杀（断电、强退）时 drift 不会推进
+  /// user_version，下次启动会重跑同一段。重跑时再 `CREATE TABLE` 会报 already exists，
+  /// 用户看到的就是「升级失败、打不开库」。
+  Future<void> _createTableIfMissing(Migrator m, TableInfo table) async {
+    final exists = await customSelect(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name = ?",
+      variables: [Variable(table.actualTableName)],
+    ).get();
+    if (exists.isEmpty) {
+      await m.createTable(table);
     }
   }
 
@@ -439,6 +493,43 @@ class AppDatabase extends _$AppDatabase {
     );
     await customStatement(
       'CREATE INDEX IF NOT EXISTS idx_operating_updated_at ON operating_costs(updated_at)',
+    );
+    // 验机：详情页按商品取两轮结论，同步按 updated_at 增量拉。
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_inspections_item_stage '
+      'ON inspections(item_id, step_key, stage)',
+    );
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_inspections_updated_at '
+      'ON inspections(updated_at)',
+    );
+    // 人员也参与同步。
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS idx_staff_updated_at ON staff(updated_at)',
+    );
+  }
+
+  /// 内置三人的灌入（新建库与 v11 迁移共用）。
+  ///
+  /// 只补名字、不带密码：密码必须由本人在设置页设置，任何默认值都等于送一个后门。
+  /// 用确定性 id（`staff|明`）保证两端各自 seed 出来的是同一行，同步时不会翻倍。
+  Future<void> _seedStaff() async {
+    final now = DateTime.now();
+    final rows = <StaffCompanion>[
+      for (final (index, name) in const ['明', '慈', '浩'].indexed)
+        StaffCompanion.insert(
+          id: 'staff|$name',
+          name: name,
+          builtIn: const Value(1),
+          // 序号写进创建时间：列表按「内置在前、创建顺序」排，
+          // 否则中文按码点排会变成 慈 / 明 / 浩，与产品约定的顺序不一致。
+          createdAt: now.add(Duration(seconds: index)),
+          updatedAt: now.add(Duration(seconds: index)),
+          deviceId: 'seed',
+        ),
+    ];
+    await batch(
+      (b) => b.insertAll(staff, rows, mode: InsertMode.insertOrIgnore),
     );
   }
 

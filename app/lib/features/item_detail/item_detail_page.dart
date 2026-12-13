@@ -13,7 +13,15 @@ import '../../data/dao/item_dao.dart';
 import '../../data/db/app_database.dart';
 import '../../domain/date_period.dart';
 import '../../domain/dict_seeds.dart';
+import '../../data/repo/item_repository.dart';
 import '../../domain/enums.dart';
+import '../../domain/inspection_steps.dart';
+import '../../domain/intake_rules.dart';
+import '../inspection/inspection_page.dart';
+import '../inspection/attachment_viewer.dart';
+import '../inspection/inspection_session.dart';
+import '../inspection/rounds_diff_sheet.dart';
+import '../inspection/signature_sheet.dart';
 import '../../domain/image_pipeline.dart';
 import '../../domain/merchant_warranty.dart';
 import '../../domain/money.dart';
@@ -41,6 +49,9 @@ class _ItemDetailPageState extends ConsumerState<ItemDetailPage> {
   bool _busy = false;
   bool _changed = false;
   bool _celebrate = false;
+
+  /// 入库块里当前查看的是哪一轮（一审 / 二审分开看）。
+  InspectionStage _roundShown = InspectionStage.first;
 
   static const _pipeline = ImagePipeline();
 
@@ -142,7 +153,15 @@ class _ItemDetailPageState extends ConsumerState<ItemDetailPage> {
               ),
             ),
             const SizedBox(width: 8),
-            Chip(label: Text(item.status.label)),
+            Chip(
+              label: Text(
+                displayStatusLabel(
+                  item.status,
+                  item.intakeStage,
+                  item.stockBucket,
+                ),
+              ),
+            ),
           ],
         ),
         // 置换单要一眼可辨：状态 Chip 回答「卖没卖」，这里回答「怎么卖的」。
@@ -187,6 +206,9 @@ class _ItemDetailPageState extends ConsumerState<ItemDetailPage> {
           ),
         ],
         const SizedBox(height: 16),
+
+        _sectionTitle('入库'),
+        _intakeCard(item),
 
         // 商品属性：凭什么认出这台机器。六项固定成行（没填就是「—」），
         // 不再把品牌型号内存颜色拼成一行灰字——那样既没有字段名，
@@ -305,9 +327,12 @@ class _ItemDetailPageState extends ConsumerState<ItemDetailPage> {
           ),
         ),
 
-        if (item.status == ItemStatus.returned) ...[
+        if (item.status == ItemStatus.returned ||
+            item.status == ItemStatus.returnedToSeller) ...[
           const SizedBox(height: 16),
-          _sectionTitle('退货'),
+          _sectionTitle(
+            item.status == ItemStatus.returnedToSeller ? '退卖家' : '退货',
+          ),
           GlassCard(
             radius: 14,
             blur: 12,
@@ -450,6 +475,26 @@ class _ItemDetailPageState extends ConsumerState<ItemDetailPage> {
 
         const SizedBox(height: 20),
         _sectionTitle('改状态'),
+        if (item.intakeStage != IntakeStage.stocked)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              '待二审：先把二审做完，才能上架或卖出。',
+              style: TextStyle(
+                fontSize: 12.5,
+                color: context.palette.warning,
+              ),
+            ),
+          )
+        else if (item.stockBucket != StockBucket.normal)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              '风险库 = 待退货给卖家：不能上架、不能卖出。点「退货给卖家」记录退回的钱，'
+              '买进后花的运费 / 维修费会一起算进了结亏损。',
+              style: TextStyle(fontSize: 12.5, color: context.palette.loss),
+            ),
+          ),
         Wrap(
           spacing: 8,
           runSpacing: 8,
@@ -473,20 +518,37 @@ class _ItemDetailPageState extends ConsumerState<ItemDetailPage> {
                 icon: const Icon(Icons.undo, size: 18),
                 label: const Text('退回已卖出'),
               ),
-            if (item.status == ItemStatus.inStock ||
-                item.status == ItemStatus.listed)
+            if ((item.status == ItemStatus.inStock ||
+                    item.status == ItemStatus.listed) &&
+                item.intakeStage == IntakeStage.stocked &&
+                item.stockBucket == StockBucket.normal)
               FilledButton.tonalIcon(
                 onPressed: _busy ? null : () => _markSold(item.id),
                 icon: const Icon(Icons.sell_outlined, size: 18),
                 label: const Text('标记已卖出'),
               ),
-            if (item.status == ItemStatus.inStock)
+            if (item.status == ItemStatus.inStock &&
+                item.intakeStage == IntakeStage.stocked &&
+                item.stockBucket == StockBucket.normal)
               OutlinedButton.icon(
                 onPressed: _busy
                     ? null
                     : () => _setStatus(item.id, ItemStatus.listed, '已标记上架'),
                 icon: const Icon(Icons.storefront_outlined, size: 18),
                 label: const Text('标记已上架'),
+              ),
+            // 风险库 = 要退掉的机器：走退货给卖家，不卖。
+            if (item.stockBucket == StockBucket.risk &&
+                item.intakeStage == IntakeStage.stocked &&
+                (item.status == ItemStatus.inStock ||
+                    item.status == ItemStatus.listed))
+              FilledButton.tonalIcon(
+                onPressed: _busy ? null : () => _markReturnedToSeller(item),
+                icon: const Icon(
+                  Icons.assignment_return_outlined,
+                  size: 18,
+                ),
+                label: const Text('退货给卖家'),
               ),
             if (item.status == ItemStatus.sold ||
                 item.status == ItemStatus.completed)
@@ -619,7 +681,9 @@ class _ItemDetailPageState extends ConsumerState<ItemDetailPage> {
     return attachmentsAsync.when(
       loading: () => const SizedBox(height: 60),
       error: (e, _) => Text('图片读取失败：$e'),
-      data: (list) {
+      data: (all) {
+        // 验机的视频 / 文件不属于「图片」区：混进来会显示成坏图。
+        final list = all.where((m) => m.mime.startsWith('image/')).toList();
         if (list.isEmpty) {
           return Container(
             height: 90,
@@ -688,6 +752,521 @@ class _ItemDetailPageState extends ConsumerState<ItemDetailPage> {
         );
       },
     );
+  }
+
+  /// 入库块：库、两轮签名、两轮 15 项对照。
+  Widget _intakeCard(Item item) {
+    final roundsAsync = ref.watch(itemInspectionsProvider(widget.itemId));
+    final filesAsync = ref.watch(
+      itemInspectionAttachmentsProvider(widget.itemId),
+    );
+    return roundsAsync.when(
+      loading: () => const SizedBox(height: 60),
+      error: (e, _) => Text('验机读取失败：$e'),
+      data: (rounds) {
+        final filesByStage =
+            filesAsync.value ?? const <InspectionStage, List<Attachment>>{};
+        final first =
+            rounds[InspectionStage.first] ?? const <String, InspectionResult>{};
+        final second =
+            rounds[InspectionStage.second] ?? const <String, InspectionResult>{};
+        final shown = _roundShown == InspectionStage.first ? first : second;
+        final shownFiles =
+            filesByStage[_roundShown] ?? const <Attachment>[];
+        final phone = isPhoneCategory(item.category);
+        final pending = item.intakeStage.isPending;
+        final derived = defaultBucket(first);
+        final bucket = pending ? derived : item.stockBucket;
+        final bucketColor = pending
+            ? context.palette.warning
+            : (bucket == StockBucket.risk
+                  ? context.palette.loss
+                  : context.palette.profit);
+        final bucketText = pending ? '待定 · 建议 ${bucket.label}' : bucket.label;
+        final emptyFirst = item.intakeStage == IntakeStage.pendingFirst
+            ? '待一审重签'
+            : '未记录';
+        final emptySecond = item.intakeStage == IntakeStage.pendingSecond
+            ? '待二审'
+            : '未记录';
+
+        return GlassCard(
+          radius: 14,
+          blur: 12,
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Text(
+                    '库',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: context.palette.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Text(
+                    bucketText,
+                    style: TextStyle(
+                      color: bucketColor,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const Spacer(),
+                  Text(
+                    item.intakeStage.label,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: context.palette.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+              const Divider(height: 20),
+              _signatureRow(
+                '一审',
+                item.firstReviewer,
+                item.firstReviewedAt,
+                emptyText: emptyFirst,
+              ),
+              _signatureRow(
+                '二审',
+                item.secondReviewer,
+                item.secondReviewedAt,
+                emptyText: emptySecond,
+              ),
+              if (phone) ...[
+                const Divider(height: 20),
+                // 一审 / 二审分开看：两轮结论经常要逐项核对，并排挤在小屏上看不清。
+                Row(
+                  children: [
+                    for (final stage in InspectionStage.values)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ChoiceChip(
+                          label: Text('${stage.label}结果'),
+                          selected: _roundShown == stage,
+                          onSelected: (_) =>
+                              setState(() => _roundShown = stage),
+                        ),
+                      ),
+                    const Spacer(),
+                    Text(
+                      '${shown.length}/15',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: context.palette.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                for (final step in inspectionSteps)
+                  _roundRow(
+                    step,
+                    shown[step.key],
+                    shownFiles.where((f) => f.stepKey == step.key).length,
+                    onTap: () => _showStepFiles(item, step, shownFiles),
+                  ),
+              ],
+              if (phone) ...[
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    if (item.intakeStage != IntakeStage.pendingFirst)
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: _busy
+                              ? null
+                              : () => _editFirstRound(item),
+                          icon: const Icon(Icons.assignment_outlined, size: 18),
+                          label: const Text('改一审'),
+                        ),
+                      ),
+                    if (item.intakeStage == IntakeStage.pendingFirst)
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: _busy
+                              ? null
+                              : () => _editFirstRound(item),
+                          icon: const Icon(Icons.assignment_outlined, size: 18),
+                          label: const Text('重新一审'),
+                        ),
+                      ),
+                    if (item.intakeStage != IntakeStage.pendingFirst &&
+                        first.isNotEmpty) ...[
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: _busy
+                              ? null
+                              : () => _startSecondReview(item),
+                          icon: const Icon(
+                            Icons.fact_check_outlined,
+                            size: 18,
+                          ),
+                          label: Text(
+                            item.intakeStage == IntakeStage.pendingSecond
+                                ? '去二审'
+                                : '改二审',
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+              if (item.intakeStage == IntakeStage.pendingFirst) ...[
+                const SizedBox(height: 10),
+                Text(
+                  '已退回一审：等一审重新验机并签名后，才能继续二审。',
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.5,
+                    color: context.palette.warning,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _signatureRow(
+    String label,
+    String? name,
+    DateTime? at, {
+    required String emptyText,
+  }) {
+    final value = name == null
+        ? emptyText
+        : at == null
+        ? name
+        : '$name · ${_dateTimeText(at)}';
+    return _kv(label, value);
+  }
+
+  /// 审核时间要精确到时分秒：同一天内两个人签的，日期一样看不出先后。
+  String _dateTimeText(DateTime d) {
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${d.year}-${two(d.month)}-${two(d.day)} '
+        '${two(d.hour)}:${two(d.minute)}:${two(d.second)}';
+  }
+
+  Widget _roundRow(
+    InspectionStep step,
+    InspectionResult? result,
+    int fileCount, {
+    VoidCallback? onTap,
+  }) {
+    final color = result == null
+        ? context.palette.textSecondary
+        : result == InspectionResult.fail
+        ? context.palette.loss
+        : context.palette.profit;
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                step.title,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: context.palette.textPrimary,
+                ),
+              ),
+            ),
+            Text(
+              result?.label ?? '未填',
+              style: TextStyle(
+                fontSize: 12,
+                color: color,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(width: 10),
+            SizedBox(
+              width: 54,
+              child: Text(
+                fileCount == 0 ? '—' : '$fileCount 附件',
+                textAlign: TextAlign.right,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: context.palette.textSecondary,
+                ),
+              ),
+            ),
+            Icon(
+              Icons.chevron_right,
+              size: 16,
+              color: context.palette.textSecondary,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 看某一轮某一步的附件：图片可看，视频 / 文件可导出。
+  Future<void> _showStepFiles(
+    Item item,
+    InspectionStep step,
+    List<Attachment> files,
+  ) async {
+    final mine = files.where((f) => f.stepKey == step.key).toList();
+    final theme = Theme.of(context);
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '${step.title} · ${_roundShown.label}附件',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 8),
+              if (mine.isEmpty)
+                Text(
+                  '这一轮这一步没有上传附件。',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                )
+              else
+                for (final file in mine)
+                  ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      file.mime.startsWith('image/')
+                          ? Icons.image_outlined
+                          : file.mime.startsWith('video/')
+                          ? Icons.videocam_outlined
+                          : Icons.attach_file,
+                      size: 20,
+                    ),
+                    title: Text(
+                      '${_fileKindLabel(file.mime)} · '
+                      '${(file.sizeBytes / 1024).round()}KB',
+                    ),
+                    trailing: const Icon(Icons.open_in_new, size: 16),
+                    onTap: () => showStoredAttachmentPreview(
+                      ctx,
+                      ref,
+                      attachmentId: file.id,
+                      mime: file.mime,
+                      sizeBytes: file.sizeBytes,
+                    ),
+                  ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _fileKindLabel(String mime) {
+    if (mime.startsWith('image/')) return '图片';
+    if (mime.startsWith('video/')) return '视频';
+    return '文件';
+  }
+
+  Future<void> _startSecondReview(Item item) async {
+    final dao = ref.read(inspectionDaoProvider);
+    final stored = await dao.resultsOf(item.id, InspectionStage.second);
+    final files = await dao.attachmentsOf(item.id, InspectionStage.second);
+    if (!mounted) return;
+
+    final session = InspectionSession(
+      results: Map.of(stored),
+      storedFiles: files,
+    );
+
+    await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => InspectionPage(
+          title: '二审',
+          session: session,
+          hint: item.intakeStage == IntakeStage.stocked
+              ? '改二审：这里不显示一审的结论与附件。改完签名后必须与一审完全一致，'
+                    '才能保持已入库；不一致会退回待二审。'
+              : '独立再验一遍：这里不显示一审的结论与附件，15 项都自己看。'
+                    '两轮结论完全一致才允许入库。',
+          completeLabel: '提交二审',
+          onSubmit: (ctx, s) => _submitSecondReview(ctx, item, s),
+        ),
+      ),
+    );
+    _refresh();
+  }
+
+  /// 单独改一审：只动一审的结论与附件，签一审人的名。
+  Future<void> _editFirstRound(Item item) async {
+    final dao = ref.read(inspectionDaoProvider);
+    final stored = await dao.resultsOf(item.id, InspectionStage.first);
+    final files = await dao.attachmentsOf(item.id, InspectionStage.first);
+    if (!mounted) return;
+
+    final session = InspectionSession(
+      results: Map.of(stored),
+      storedFiles: files,
+    );
+
+    await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => InspectionPage(
+          title: '改一审',
+          session: session,
+          hint: '改完保存需要一审签名。保存后商品退回待二审 —— 一审结论变了，'
+              '上一轮二审背书的是旧结论；二审已填的内容会保留。',
+          completeLabel: '保存一审',
+          onSubmit: (ctx, s) => _submitFirstReview(ctx, item, s),
+        ),
+      ),
+    );
+    _refresh();
+  }
+
+  Future<void> _submitFirstReview(
+    BuildContext ctx,
+    Item item,
+    InspectionSession session,
+  ) async {
+    final signature = await showSignatureSheet(
+      ctx,
+      title: '一审签名',
+      hint: '选你自己，输入你自己设的 4 位密码。',
+    );
+    if (signature == null || !ctx.mounted) return;
+
+    try {
+      await ref
+          .read(itemRepositoryProvider)
+          .submitFirstReview(
+            item.id,
+            inspection: session.toDraft(),
+            signature: signature,
+          );
+      ref.invalidate(itemInspectionsProvider);
+      ref.invalidate(itemDetailProvider);
+      if (ctx.mounted) Navigator.of(ctx).pop(true);
+    } on IntakeException catch (e) {
+      if (ctx.mounted) {
+        ScaffoldMessenger.of(ctx)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    }
+  }
+
+  Future<void> _submitSecondReview(
+    BuildContext ctx,
+    Item item,
+    InspectionSession session,
+  ) async {
+    final signature = await showSignatureSheet(
+      ctx,
+      title: '二审签名',
+      forbiddenName: item.firstReviewer,
+      hint: '二审人不能是一审人。',
+    );
+    if (signature == null || !ctx.mounted) return;
+
+    final derived = defaultBucket(session.results);
+    final bucket = await _chooseBucket(ctx, derived, session.results);
+    if (bucket == null || !ctx.mounted) return;
+
+    try {
+      await ref
+          .read(itemRepositoryProvider)
+          .submitSecondReview(
+            item.id,
+            inspection: session.toDraft(),
+            signature: signature,
+            stockBucket: bucket,
+          );
+      ref.invalidate(itemInspectionsProvider);
+      ref.invalidate(itemDetailProvider);
+      if (ctx.mounted) Navigator.of(ctx).pop(true);
+    } on ReviewMismatchException catch (e) {
+      if (!ctx.mounted) return;
+      final action = await showRoundsDiffSheet(ctx, e.diffs);
+      if (action == RoundsDiffAction.backToFirst) {
+        await ref.read(itemRepositoryProvider).backToFirstReview(item.id);
+        ref.invalidate(itemInspectionsProvider);
+        ref.invalidate(itemDetailProvider);
+        if (ctx.mounted) Navigator.of(ctx).pop(true);
+      }
+    } on IntakeException catch (e) {
+      if (ctx.mounted) {
+        ScaffoldMessenger.of(ctx)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    }
+  }
+
+  Future<StockBucket?> _chooseBucket(
+    BuildContext ctx,
+    StockBucket derived,
+    Map<String, InspectionResult> results,
+  ) async {
+    final picked = await showDialog<StockBucket>(
+      context: ctx,
+      builder: (dctx) => SimpleDialog(
+        title: const Text('库归属'),
+        children: [
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(dctx, StockBucket.normal),
+            child: const Text('正常库（可上架、可卖）'),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(dctx, StockBucket.risk),
+            child: const Text('风险库（不能上架、不能卖）'),
+          ),
+        ],
+      ),
+    );
+    if (picked == null) return null;
+    if (picked == derived) return picked;
+
+    final note = bucketMismatchNote(picked, results);
+    if (note == null || !ctx.mounted) return picked;
+    final ok = await showDialog<bool>(
+      context: ctx,
+      builder: (dctx) => AlertDialog(
+        title: const Text('确认'),
+        content: Text(note),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dctx, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dctx, true),
+            child: const Text('确定'),
+          ),
+        ],
+      ),
+    );
+    // 取消 = 中止这次提交，不是「按建议值继续」——
+    // 否则用户以为没提交，实际已经用默认库入库了。
+    if (ok != true) return null;
+    return picked;
   }
 
   Widget _sectionTitle(String text) => Padding(
@@ -1200,6 +1779,7 @@ class _ItemDetailPageState extends ConsumerState<ItemDetailPage> {
           await repo.markScrapped(itemId);
         case ItemStatus.sold:
         case ItemStatus.returned:
+        case ItemStatus.returnedToSeller:
           break;
       }
     }, toast);
@@ -1232,6 +1812,85 @@ class _ItemDetailPageState extends ConsumerState<ItemDetailPage> {
     if (mounted) Navigator.of(context).pop(true);
   }
 
+  /// 风险库机器退货给卖家：退回多少、钱到没到、备注。
+  ///
+  /// 退款是**卖家退给我们**的钱；亏损 = 退款 − 买入 − 费用 − 售后，
+  /// 这笔亏损会计入看板的「了结亏损」，点进去就是这条记录。
+  Future<void> _markReturnedToSeller(Item item) async {
+    final price = TextEditingController(
+      text: Money(item.buyPriceCents).toPlainString(),
+    );
+    final note = TextEditingController();
+    var received = false;
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: const Text('退货给卖家'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '买入价 ${Money(item.buyPriceCents).toYuanString()}；'
+                '退款填卖家退回来的钱，费用会一起算进亏损。',
+                style: const TextStyle(fontSize: 12, height: 1.5),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: price,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(labelText: '退款金额（元）'),
+              ),
+              CheckboxListTile(
+                value: received,
+                onChanged: (v) => setLocal(() => received = v ?? false),
+                title: const Text('钱已到账'),
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+              ),
+              TextField(
+                controller: note,
+                decoration: const InputDecoration(labelText: '备注（非必填）'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('确认退货'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || !mounted) return;
+
+    final money = Money.tryParseYuan(price.text);
+    if (money == null) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('退款金额填个数字')));
+      return;
+    }
+    await _run(
+      () => ref.read(itemRepositoryProvider).markReturnedToSeller(
+        item.id,
+        refundCents: money.cents,
+        refundReceived: received,
+        note: note.text.trim().isEmpty ? null : note.text.trim(),
+      ),
+      '已退货给卖家，这笔亏损已计入「了结亏损」',
+    );
+  }
+
   Future<void> _run(Future<void> Function() action, String toast) async {
     setState(() => _busy = true);
     try {
@@ -1242,6 +1901,12 @@ class _ItemDetailPageState extends ConsumerState<ItemDetailPage> {
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
           ..showSnackBar(SnackBar(content: Text(toast)));
+      }
+    } on IntakeException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(e.message)));
       }
     } catch (e) {
       if (mounted) {
@@ -1257,6 +1922,8 @@ class _ItemDetailPageState extends ConsumerState<ItemDetailPage> {
   void _refresh() {
     ref.invalidate(itemDetailProvider(widget.itemId));
     ref.invalidate(itemAttachmentsProvider(widget.itemId));
+    ref.invalidate(itemInspectionsProvider);
+    ref.invalidate(itemInspectionAttachmentsProvider);
     ref.invalidate(profitSummaryProvider);
     ref.invalidate(returnsProvider);
     ref.invalidate(afterSalesProvider);

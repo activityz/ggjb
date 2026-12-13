@@ -307,6 +307,37 @@ class ExcelImportService {
         ExcelSchema.sellDate,
       );
 
+      // 入库四列：缺列（旧文件）时保持 null，写入端会沿用库内原值。
+      final rawBucket = _cell(row, itemIndex[ExcelSchema.stockBucket]).trim();
+      StockBucket? stockBucket;
+      if (rawBucket.isNotEmpty) {
+        stockBucket = ExcelSchema.bucketFromLabel(rawBucket);
+        if (stockBucket == null) {
+          errors.add(
+            ExcelRowError(
+              sheet: ExcelSchema.sheetItems,
+              row: excelRow,
+              message: '「库」的取值「$rawBucket」不合法，只能填 正常库 / 风险库',
+            ),
+          );
+        }
+      }
+
+      final rawStage = _cell(row, itemIndex[ExcelSchema.intakeStage]).trim();
+      IntakeStage? intakeStage;
+      if (rawStage.isNotEmpty) {
+        intakeStage = ExcelSchema.intakeStageFromLabel(rawStage);
+        if (intakeStage == null) {
+          errors.add(
+            ExcelRowError(
+              sheet: ExcelSchema.sheetItems,
+              row: excelRow,
+              message: '「入库状态」的取值「$rawStage」不合法，只能填 待一审 / 待二审 / 已入库',
+            ),
+          );
+        }
+      }
+
       drafts.add(
         ItemDraft(
           id: id,
@@ -380,6 +411,14 @@ class ExcelImportService {
           returnNote: _nullIfEmpty(
             _cell(row, itemIndex[ExcelSchema.returnNote]),
           ),
+          stockBucket: stockBucket,
+          intakeStage: intakeStage,
+          firstReviewer: _nullIfEmpty(
+            _cell(row, itemIndex[ExcelSchema.firstReviewer]),
+          ),
+          secondReviewer: _nullIfEmpty(
+            _cell(row, itemIndex[ExcelSchema.secondReviewer]),
+          ),
         ),
       );
 
@@ -440,7 +479,8 @@ class ExcelImportService {
           afterSales: preview.afterSales[id] ?? const <AfterSaleDraft>[],
         );
       } else {
-        await _repo.save(draft, expenses);
+        // 导入是历史数据迁移：不要求 15 项、不要求签名。
+        await _repo.save(draft, expenses, enforceIntake: false);
       }
       written++;
     }

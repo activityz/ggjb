@@ -66,6 +66,8 @@ class MergeService {
     'operating_costs',
     'sale_cycles',
     'after_sales',
+    'inspections',
+    'staff',
   ];
 
   Future<MergeReport> mergeFromFile(String path) async {

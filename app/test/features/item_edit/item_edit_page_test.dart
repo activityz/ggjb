@@ -85,14 +85,14 @@ void main() {
   }
 
   Future<void> type(WidgetTester tester, String label, String text) async {
-    final field = fieldOf(label);
+    // 先按 label 滚到可见：页面变长后字段可能在首屏外，直接 find().first 会抛空。
     await tester.scrollUntilVisible(
-      field,
+      find.text(label),
       120,
       scrollable: find.byType(Scrollable).first,
     );
     await tester.pump();
-    await tester.enterText(field, text);
+    await tester.enterText(fieldOf(label), text);
     await tester.pump();
   }
 
@@ -111,13 +111,29 @@ void main() {
   });
 
   testWidgets('填名称和买入价就能落库，状态默认在库', (tester) async {
-    await open(tester);
+    // 新建手机现在必须走 15 项验机；这条改成「编辑一条历史非手机记录」，
+    // 仍然验的是名称 / 价格 / 状态 / 设备号这几列落库。
+    final at = DateTime(2026, 1, 1, 12);
+    await db.into(db.items).insert(
+      ItemsCompanion.insert(
+        id: 'e1',
+        title: '旧记录',
+        category: const Value('耳机'),
+        buyPriceCents: 100000,
+        createdAt: at,
+        updatedAt: at,
+        deviceId: 'dev-test',
+      ),
+    );
+    await open(tester, itemId: 'e1');
     await type(tester, '名称 *', 'iPhone 13');
     await type(tester, '买入价（元）*', '1200');
     await tapSave(tester);
 
     expect(find.text('记一笔'), findsNothing, reason: '保存成功应该退出表单');
-    final row = (await db.select(db.items).get()).single;
+    final row = await (db.select(
+      db.items,
+    )..where((t) => t.id.equals('e1'))).getSingle();
     expect(row.title, 'iPhone 13');
     expect(row.buyPriceCents, 120000);
     expect(row.status, ItemStatus.inStock);
@@ -148,27 +164,27 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('状态选成已卖出却没填卖出价会被拦下', (tester) async {
-    await open(tester);
-    await type(tester, '名称 *', 'iPhone 13');
-    await type(tester, '买入价（元）*', '1200');
-
-    final dropdown = find.byType(DropdownButtonFormField<ItemStatus>);
-    await tester.scrollUntilVisible(
-      dropdown,
-      120,
-      scrollable: find.byType(Scrollable).first,
+  testWidgets('已卖出但没填卖出价：保存被拦下', (tester) async {
+    // 状态下拉已移除（新建一律「未入库」，状态只能在详情页流转），
+    // 这里直接放一条「已卖出但卖价为空」的记录来验拦截。
+    final at = DateTime(2026, 1, 1, 12);
+    await db.into(db.items).insert(
+      ItemsCompanion.insert(
+        id: 'sold-no-price',
+        title: 'iPhone 13',
+        category: const Value('耳机'),
+        buyPriceCents: 100000,
+        createdAt: at,
+        updatedAt: at,
+        deviceId: 'dev-test',
+        status: const Value(ItemStatus.sold),
+      ),
     );
-    await tester.pump();
-    await tester.tap(dropdown);
-    await settle(tester);
-    await tester.tap(find.text('已卖出').last);
-    await settle(tester);
 
+    await open(tester, itemId: 'sold-no-price');
     await tapSave(tester);
 
     expect(find.text('「已卖出」必须填卖出价'), findsOneWidget);
-    expect(await db.select(db.items).get(), isEmpty);
     await close(tester);
   });
 

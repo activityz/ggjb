@@ -138,6 +138,36 @@ class Items extends Table {
   /// 退货备注。
   TextColumn get returnNote => text().nullable()();
 
+  // -------------------------------------------------------------------
+  // v11 新增列（入库：库归属 + 一审/二审签名）。必须追加在最后，原因同上。
+  // -------------------------------------------------------------------
+
+  /// 库归属：正常库 / 风险库。只有「已入库 + 正常库」才允许上架与卖出。
+  ///
+  /// 带常量默认值而不是可空：老库升级后旧行读出来就是正常库，与新建库一致；
+  /// 做成可空会让读端到处判 null，而「没有库」在业务上不存在。
+  TextColumn get stockBucket => text()
+      .map(const StockBucketConverter())
+      .withDefault(const Constant('normal'))();
+
+  /// 入库阶段：待一审 / 待二审 / 已入库。
+  ///
+  /// 老数据一律 `stocked` —— 它们本来就在库存里，不能被新规则倒退回待审。
+  TextColumn get intakeStage => text()
+      .map(const IntakeStageConverter())
+      .withDefault(const Constant('stocked'))();
+
+  /// 一审签名人与时间（签名存名字文本快照，人员改名不回写历史）。
+  TextColumn get firstReviewer => text().nullable()();
+  DateTimeColumn get firstReviewedAt => dateTime().nullable()();
+
+  /// 二审签名人与时间。二审通过且两轮一致时才有值。
+  ///
+  /// 二审的**结论**可以比签名更早存在（草稿、退回重验后待改）：
+  /// 是否「已签」只看这一列有没有值，作废签名时不清内容。
+  TextColumn get secondReviewer => text().nullable()();
+  DateTimeColumn get secondReviewedAt => dateTime().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -195,6 +225,17 @@ class Attachments extends Table {
   DateTimeColumn get updatedAt => dateTime()();
   DateTimeColumn get deletedAt => dateTime().nullable()();
   TextColumn get deviceId => text()();
+
+  // -------------------------------------------------------------------
+  // v11 新增列（验机附件）。必须追加在最后，原因同 items。
+  // -------------------------------------------------------------------
+
+  /// 验机步骤键；null = 普通图片（现状不变）。
+  TextColumn get stepKey => text().nullable()();
+
+  /// 属于哪一轮验机；null = 非验机附件。两轮的附件互不覆盖。
+  TextColumn get stage =>
+      text().map(const InspectionStageConverter()).nullable()();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -370,6 +411,63 @@ class AfterSales extends Table {
 
   /// 所属成交轮次；null = 商品底价（在库 / 在架整备）。
   TextColumn get cycleId => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// 验机结论：一件商品 × 15 项 × 两轮。
+///
+/// 两轮各存一行（`stage` 区分），互不覆盖 —— 只存一份再覆盖的话，
+/// 就永远答不上「二审当初判的是什么、有没有跟一审一致」。
+class Inspections extends Table {
+  TextColumn get id => text()();
+
+  TextColumn get itemId =>
+      text().references(Items, #id, onDelete: KeyAction.cascade)();
+
+  /// 步骤键，见 `domain/inspection_steps.dart`。
+  TextColumn get stepKey => text()();
+
+  /// 一审 / 二审。
+  TextColumn get stage => text().map(const InspectionStageConverter())();
+
+  /// 通过 / 未通过。
+  TextColumn get result => text().map(const InspectionResultConverter())();
+
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get updatedAt => dateTime()();
+  DateTimeColumn get deletedAt => dateTime().nullable()();
+  TextColumn get deviceId => text()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// 人员与密码（验机签名用）。
+///
+/// 和字典分开：字典是「选项池」，人是「身份」，密码要挂在人身上，
+/// 而且签名必须能反查到具体某个人。
+class Staff extends Table {
+  TextColumn get id => text()();
+  TextColumn get name => text()();
+
+  /// 盐与散列；都为 null = 还没设密码（不能签名）。
+  TextColumn get pinSalt => text().nullable()();
+  TextColumn get pinHash => text().nullable()();
+
+  /// 最近一次设置 / 重置密码的时间。
+  DateTimeColumn get pinUpdatedAt => dateTime().nullable()();
+
+  /// 最近一次重置是谁做的（忘记密码时由另一名已设密码的人重置）。
+  TextColumn get pinResetBy => text().nullable()();
+
+  IntColumn get builtIn => integer().withDefault(const Constant(0))();
+
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get updatedAt => dateTime()();
+  DateTimeColumn get deletedAt => dateTime().nullable()();
+  TextColumn get deviceId => text()();
 
   @override
   Set<Column> get primaryKey => {id};

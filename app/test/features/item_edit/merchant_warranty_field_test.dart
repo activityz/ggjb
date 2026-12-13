@@ -67,8 +67,6 @@ void main() {
       .ancestor(of: find.text(label), matching: find.byType(TextField))
       .first;
 
-  Finder statusDropdown() => find.byType(DropdownButtonFormField<ItemStatus>);
-
   Future<void> open(WidgetTester tester, {String? itemId}) async {
     await tester.pumpWidget(
       ProviderScope(
@@ -91,14 +89,14 @@ void main() {
   }
 
   Future<void> type(WidgetTester tester, String label, String text) async {
-    final field = fieldOf(label);
+    // 先按 label 滚到可见：页面变长后字段可能在首屏外，直接 find().first 会抛空。
     await tester.scrollUntilVisible(
-      field,
+      find.text(label),
       120,
       scrollable: find.byType(Scrollable).first,
     );
     await tester.pump();
-    await tester.enterText(field, text);
+    await tester.enterText(fieldOf(label), text);
     await tester.pump();
   }
 
@@ -112,22 +110,10 @@ void main() {
     await tester.pump();
   }
 
-  Future<void> pickStatus(WidgetTester tester, String label) async {
-    await scrollTo(tester, statusDropdown());
-    await tester.tap(statusDropdown());
-    await settle(tester);
-    await tester.tap(find.text(label).last);
-    await settle(tester);
-  }
-
   Future<void> tapSave(WidgetTester tester) async {
     await tester.tap(find.widgetWithText(TextButton, '保存'));
     await settle(tester);
   }
-
-  String ymd(DateTime value) =>
-      '${value.year}-${value.month.toString().padLeft(2, '0')}-'
-      '${value.day.toString().padLeft(2, '0')}';
 
   Finder dateTextIn(String label, String text) => find.descendant(
     of: find
@@ -171,18 +157,13 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('切到「已卖出」后两日期出现，并预填今天与一年后', (tester) async {
+  testWidgets('新建时状态是「未入库」，卖出相关字段不出现', (tester) async {
     await open(tester);
-    await pickStatus(tester, '已卖出');
+    await scrollTo(tester, find.text('卖出情况'));
 
-    final today = DateTime.now();
-    final nextYear = DateTime(today.year + 1, today.month, today.day);
-
-    await scrollTo(tester, find.text('商家保修开始'));
-    expect(find.text('商家保修开始'), findsOneWidget);
-    expect(find.text('商家保修到期'), findsOneWidget);
-    expect(dateTextIn('商家保修开始', ymd(today)), findsOneWidget);
-    expect(dateTextIn('商家保修到期', ymd(nextYear)), findsOneWidget);
+    expect(find.text('未入库'), findsWidgets);
+    expect(find.text('商家保修开始'), findsNothing);
+    expect(find.text('卖出价（元）'), findsNothing);
     await close(tester);
   });
 
@@ -214,24 +195,50 @@ void main() {
   });
 
   testWidgets('序列号填了会落库', (tester) async {
-    await open(tester);
-    await type(tester, '名称 *', '序列号机');
-    await type(tester, '买入价（元）*', '1000');
+    // 分类已固定为手机、新建必须验机；这两条测的是字段落库，
+    // 用一条历史「耳机」记录来编辑（非手机品类不要求验机）。
+    final at = DateTime(2026, 1, 1, 12);
+    await db.into(db.items).insert(
+      ItemsCompanion.insert(
+        id: 's1',
+        title: '序列号机',
+        category: const Value('耳机'),
+        buyPriceCents: 100000,
+        createdAt: at,
+        updatedAt: at,
+        deviceId: 'dev-test',
+      ),
+    );
+    await open(tester, itemId: 's1');
     await type(tester, '序列号', 'SN-ABC123');
     await tapSave(tester);
 
-    final row = (await db.select(db.items).get()).single;
+    final row = await (db.select(
+      db.items,
+    )..where((t) => t.id.equals('s1'))).getSingle();
     expect(row.serial, 'SN-ABC123');
     await close(tester);
   });
 
   testWidgets('序列号留空保存后为空', (tester) async {
-    await open(tester);
-    await type(tester, '名称 *', '无序列号机');
-    await type(tester, '买入价（元）*', '1000');
+    final at = DateTime(2026, 1, 1, 12);
+    await db.into(db.items).insert(
+      ItemsCompanion.insert(
+        id: 's2',
+        title: '无序列号机',
+        category: const Value('耳机'),
+        buyPriceCents: 100000,
+        createdAt: at,
+        updatedAt: at,
+        deviceId: 'dev-test',
+      ),
+    );
+    await open(tester, itemId: 's2');
     await tapSave(tester);
 
-    final row = (await db.select(db.items).get()).single;
+    final row = await (db.select(
+      db.items,
+    )..where((t) => t.id.equals('s2'))).getSingle();
     expect(row.serial, isNull);
     await close(tester);
   });

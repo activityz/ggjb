@@ -2,7 +2,7 @@ name: ggjb
 description: "个人二手交易利润记账（本地优先，Windows + Android）。"
 publish_to: 'none'
 
-version: 1.11.3+17
+version: 1.12.0+18
 
 environment:
   sdk: ^3.9.2
@@ -59,6 +59,10 @@ dependencies:
   # 扫码：plugin 平台只有 android / ios / macos / web，**没有 Windows**。
   # 因此扫码入口只在 Android 出现（见 lib/app/providers.dart 的 scanAvailableProvider）。
   mobile_scanner: ^7.5.0
+
+  # 人员密码的加盐哈希（SHA-256 迭代）。本来就是 http / file_picker 的传递依赖，
+  # 这里只是提为直接依赖，版本与 lock 里一致，不新增下载。
+  crypto: ^3.0.8
 
 
 dev_dependencies:

@@ -202,19 +202,19 @@ void main() {
 
     // 版本已推进。
     final version = await db.customSelect('PRAGMA user_version').getSingle();
-    expect(version.data.values.first, 10);
+    expect(version.data.values.first, 11);
 
     await db.close();
   });
 
-  test('v10 库不再自备份', () async {
+  test('v11 库不再自备份', () async {
     final db = AppDatabase(NativeDatabase(File(dbPath)));
     await db.customSelect('SELECT 1').get();
     await db.close();
 
     final backup = await AppPaths.backupBeforeUpgrade(sourcePath: dbPath);
-    expect(backup, isNull, reason: 'USER_VERSION=10 的库不该再备份成 .bak-v9-*');
-    expect(await File('$dbPath.v10-backup').exists(), isFalse);
+    expect(backup, isNull, reason: 'USER_VERSION=11 的库不该再备份成 .bak-v10-*');
+    expect(await File('$dbPath.v11-backup').exists(), isFalse);
   });
 
   test('升级前备份只做一次，文件名带 v8 标记', () async {
@@ -224,7 +224,7 @@ void main() {
     expect(backup, isNotNull);
     expect(await backup!.exists(), isTrue);
     expect(backup.path, contains('.bak-v8-'));
-    expect(await File('$dbPath.v10-backup').exists(), isTrue);
+    expect(await File('$dbPath.v11-backup').exists(), isTrue);
 
     // 第二次调用：已有标记，不重复备份
     final second = await AppPaths.backupBeforeUpgrade(sourcePath: dbPath);
